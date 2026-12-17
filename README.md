@@ -16,3 +16,11 @@ No browser required for the offline test. Mock output is synthetic, not generate
 
 ## S01-W02-T01
 آداپتور API رسمی Manus v2 (متن) و ابزار پذیرش opt-in پیاده‌سازی شد؛ آزمون زنده به درخواست کاربر متوقف است. [گزارش و دستور اجرای امن](docs/S01-W02-T01.md). پیش‌فرض هیچ درخواست زنده‌ای ارسال نمی‌کند.
+
+## Development candidate
+The backend and frontend are now implemented through Stage 09. For development use an isolated database and explicit test mode; never deploy that mode publicly.
+- Backend: install backend/requirements.txt and package via pip install -e .; run migrations and tests in backend/ using MANUS_TESTING=1.
+- Frontend: npm ci; npm run build. Vite base path is /ManusAsync/.
+- Worker: python manage.py runworker (separate process).
+- Container staging candidate: see docs/deployment.md and compose.yaml. Release constraints: docs/release.md.
+- Live Manus connection and remote staging are **not accepted**; synthetic mock responses and outputs are not real AI-generated results.

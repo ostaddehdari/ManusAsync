@@ -1,0 +1,63 @@
+name: manusasync-staging
+x-app-env: &app-env
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?required}
+  DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:?required},127.0.0.1"
+  DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:?required}
+  MANUS_TRUST_TLS_PROXY: "1"
+  MANUS_PUBLIC_BASE_URL: ${MANUS_PUBLIC_BASE_URL:?required}
+  MANUS_CREDENTIAL_ENCRYPTION_KEY: ${MANUS_CREDENTIAL_ENCRYPTION_KEY:-}
+  MANUS_LIVE_ENABLED: "0"
+  MANUS_WEBHOOKS_ENABLED: "0"
+  MANUS_ARTIFACT_ROOT: /app/private-artifacts
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: manusasync
+  POSTGRES_USER: manusasync
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+services:
+  db:
+    image: postgres:16.11-alpine
+    environment:
+      POSTGRES_USER: manusasync
+      POSTGRES_DB: manusasync
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U manusasync -d manusasync"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  backend:
+    build: {context: ".", dockerfile: "deploy/backend.Dockerfile"}
+    environment: *app-env
+    volumes:
+      - artifacts:/app/private-artifacts
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8000/api/ready/',timeout=3).status==200"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+  worker:
+    build: {context: ".", dockerfile: "deploy/backend.Dockerfile"}
+    command: ["python","manage.py","runworker"]
+    environment: *app-env
+    volumes:
+      - artifacts:/app/private-artifacts
+    depends_on:
+      backend: {condition: service_healthy}
+    restart: unless-stopped
+  web:
+    build: {context: ".", dockerfile: "deploy/frontend.Dockerfile"}
+    ports:
+      - "127.0.0.1:${MANUS_STAGING_PORT:-18080}:8080"
+    depends_on:
+      backend: {condition: service_healthy}
+    restart: unless-stopped
+volumes:
+  pgdata:
+  artifacts:

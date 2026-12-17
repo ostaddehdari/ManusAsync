@@ -1,0 +1,11 @@
+# Deployment candidate — staging only
+The target base path is /ManusAsync/. Server assignment and runner registration must be confirmed in the private deployment center; do not assume that a runner for another project is authorized. Docker compose uses a dedicated project name, volume namespace, loopback port, and network. No site-wide Nginx changes are included.
+
+1. Allocate authorized test runner; inventory free space, Docker Compose version, port conflicts and current TLS/proxy. Use a new checkout at a verified source SHA.
+2. Store a protected env file outside Git with unique Django secret, database password, allowed hosts, trusted HTTPS origin, public URL and optional encryption key. Live provider and webhook remain disabled.
+3. Run central install.sh with staging approval. It validates config, starts isolated database, requires complete backup before migrations when data exists, runs migration, starts backend/worker/web and performs local readiness check.
+4. Assign TLS reverse proxy only in designated staging site and forward /ManusAsync/ without changing other sites. Proxy must replace untrusted forwarding headers; loopback gateway only. Test readiness and CSRF login, admin create user, quota, file permissions, browser/mobile and Swagger over TLS.
+5. Use protected account setup (Django createsuperuser) in staging; do not embed password. Mock and live provider acceptance are separate. The compose candidate deliberately does not enable live calls.
+6. Backup and restore to a separate staging DB. Keep rollback checkout/image and backup; no docker prune, volume deletion or data loss.
+
+Current status: locally tested source and PostgreSQL restore; Docker runtime and registered remote runner not available here. No claim of staging deployment.
