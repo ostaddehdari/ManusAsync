@@ -1,17 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import Login,{useSession} from './features/auth/Auth'
 import './style.css'
-
 function App() {
-  const [status,setStatus]=useState('در حال بررسی')
-  useEffect(()=>{
-    const controller=new AbortController()
-    fetch('/ManusAsync/api/health/',{signal:controller.signal,credentials:'same-origin'})
-      .then(r=>{if(!r.ok)throw Error('Unavailable');return r.json()})
-      .then(data=>setStatus(data.status==='ok'?'سالم':'در دسترس نیست'))
-      .catch(()=>{if(!controller.signal.aborted)setStatus('در دسترس نیست')})
-    return ()=>controller.abort()
-  },[])
-  return <main><header><strong>ManusAsync</strong><span>محیط توسعه</span></header><section><p className="eyebrow">فضای کاری هوشمند</p><h1>ساختار پایه آمادهٔ توسعه است.</h1><p>مدیریت حساب‌ها، گفت‌وگوها و اجرای وظایف در مراحل بعدی فعال می‌شود.</p><div className="status" aria-live="polite"><span>سلامت API</span><strong>{status}</strong></div></section></main>
+  const {session,loading,refresh,signOut}=useSession()
+  const [error,setError]=useState('')
+  return <main><header><strong>ManusAsync</strong>{session?<button className="secondary" onClick={()=>{void signOut().catch(e=>setError(e.message))}}>خروج</button>:<span>فضای کاری</span>}</header>
+    {loading?<section aria-live="polite">در حال بررسی نشست…</section>:session?<section><p className="eyebrow">خوش آمدید</p><h1>{session.user.display_name||session.user.email}</h1><h2>فضاهای کاری</h2>{session.workspaces.length? <ul>{session.workspaces.map(w=><li key={w.id}>{w.name}</li>)}</ul>:<p>هنوز فضای کاری در اختیار ندارید.</p>}{error&&<p role="alert">{error}</p>}</section>:<Login onSuccess={refresh}/>}</main>
 }
 createRoot(document.getElementById('root')!).render(<App/>)
