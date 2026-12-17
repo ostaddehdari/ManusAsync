@@ -1,6 +1,7 @@
 import json
 from django.http import JsonResponse,Http404
 from django.db import transaction
+from django.db.models import Exists,OuterRef,Q
 from django.core.exceptions import ValidationError
 from django.views.decorators.http import require_http_methods
 from apps.api.access import conversations_for,conversation_for
@@ -21,7 +22,7 @@ def collection(request):
             if request.GET.get("project_id"):q=q.filter(project_id=request.GET["project_id"])
             needle=request.GET.get("q","").strip()
             if len(needle)>200:raise ValueError
-            if needle:q=q.filter(title__icontains=needle)
+            if needle:q=q.annotate(matched_message=Exists(Message.objects.filter(conversation_id=OuterRef("pk"),content__icontains=needle))).filter(Q(title__icontains=needle)|Q(matched_message=True))
             return JsonResponse({"results":[serialize(c) for c in q.order_by("-updated_at")[:100]]})
         except (ValidationError,ValueError):return error("INVALID_REQUEST","فیلتر نامعتبر است",422)
     try:

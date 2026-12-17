@@ -31,6 +31,8 @@ def build_schema():
     add("/auth/password/reset/","post","Request generic password reset",[],obj(["email"],email={"type":"string","format":"email"}))
     add("/auth/password/reset/confirm/","post","Confirm single-use reset",[],obj(["uid","token","password"],uid=string,token={"type":"string","writeOnly":True},password=password))
     add("/me/","get","User profile")
+    add("/me/export/","get","Bounded owner data ZIP, session only")
+    paths["/me/export/"]["get"]["responses"]["200"]={"description":"Owner export ZIP","content":{"application/zip":{"schema":{"type":"string","format":"binary"}}}}
     add("/workspaces/","get","List workspaces")
     add("/workspaces/{workspace_id}/","get","Workspace membership")
     add("/accounts/","get","List accounts")

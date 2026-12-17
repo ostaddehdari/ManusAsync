@@ -1,5 +1,14 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      daemon_test:
+        description: "Try optional local ClamAV daemon integration (requires permitted UNIX socket)"
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -158,7 +167,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clamav clamav-daemon
+          sudo apt-get install -y --no-install-recommends clamav
           root=$(mktemp -d "$RUNNER_TEMP/manus-signatures.XXXXXX")
           python -c 'print("ManusAsync.Inert.CI:0:*:"+b"MANUSASYNC_INERT_TEST_MARKER_2026".hex())' > "$root/fixture.ndb"
           # No daemon, socket, freshclam or cloud upload is needed for this integration test.
@@ -167,6 +176,24 @@ jobs:
           MANUS_TESTING=1 MANUS_CLAMSCAN_PATH="$(command -v clamscan)" MANUS_CLAMSCAN_DATABASE="$root/fixture.ndb" python manage.py probe_scanner --fixture-signature
           echo 'Actual ClamAV CLI released clean fixture and rejected inert signature fixture' 
 
+  scanner-daemon-optional:
+    if: github.event_name == 'workflow_dispatch' && inputs.daemon_test == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r backend/requirements.txt && pip install -e .
+      - name: Optional real ClamAV daemon fixture integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav-daemon
+          root=$(mktemp -d "$RUNNER_TEMP/manus-signatures.XXXXXX")
+          python -c 'print("ManusAsync.Inert.CI:0:*:"+b"MANUSASYNC_INERT_TEST_MARKER_2026".hex())' > "$root/fixture.ndb"
+          cd backend
           # Actual local daemon using the same harmless signature DB; no operational freshness claim.
           # Ubuntu confinement permits the service's standard runtime/data directories;
           # create isolated owned subdirectories in this disposable hosted runner only.

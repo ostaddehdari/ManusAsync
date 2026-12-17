@@ -29,8 +29,10 @@ urlpatterns += [
     path("api/v1/keys/<uuid:key_id>/revoke/", keys.revoke),
 ]
 from apps.conversations import views as conversations
+from apps.conversations.owner_export import owner_export
 from apps.tasks import views as tasks
 urlpatterns += [
+    path("api/v1/me/export/", owner_export),
     path("api/v1/projects/", conversations.projects),
     path("api/v1/conversations/", conversations.collection),
     path("api/v1/conversations/<uuid:conversation_id>/", conversations.detail),

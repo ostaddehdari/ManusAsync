@@ -63,3 +63,9 @@ image from the pinned checked-out release first. A clean probe confirms basic en
 `probe_scanner --fixture-signature` additionally requires the harmless CI-only local signature described
 in CI. Neither proves fresh maintained signatures. Verify the actual maintained DB and standard test
 fixture under the authorized operational account before enabling the profile. Stop this service before backup/rollback.
+
+Hosted CI result in the offline extension: the actual CLI fixture and clean/detection probe passed.
+Real daemon socket bind was denied twice (temporary path, then isolated standard runtime directory).
+The daemon test remains an explicit workflow_dispatch option, not a required green push job.
+Do not disable AppArmor or change system permissions to bypass this; verify socket service/permissions
+on the assigned test server. The maintenance profile is config-validated in disposable CI, not started on the target.

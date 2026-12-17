@@ -33,7 +33,8 @@ class ChatTests(TestCase):
         self.assertEqual(r.status_code,201);cid=r.json()["id"]
         self.assertEqual(self.client.get("/api/v1/conversations/",{"q":"Quarterly","project_id":project}).json()["results"][0]["id"],cid)
         self.assertEqual(self.client.get("/api/v1/conversations/",{"q":"absent"}).json()["results"],[])
-        Message.objects.bulk_create([Message(conversation_id=cid,role="user",content="fixture",ordinal=i) for i in range(1,102)])
+        Message.objects.bulk_create([Message(conversation_id=cid,role="user",content="content-only needle",ordinal=i) for i in range(1,102)])
+        self.assertEqual(self.client.get("/api/v1/conversations/",{"q":"content-only needle"}).json()["results"][0]["id"],cid)
         h=self.client.get(f"/api/v1/conversations/{cid}/").json()
         self.assertEqual(len(h["messages"]),100);self.assertEqual(h["next_after"],100)
         self.assertEqual(len(self.client.get(f"/api/v1/conversations/{cid}/",{"after":100}).json()["messages"]),1)
