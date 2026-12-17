@@ -11,7 +11,10 @@ def append_event(task_id,kind,payload,upstream_ref=None):
         existing=TaskEvent.objects.filter(task=task,upstream_event_ref=upstream_ref).first()
         if existing:return existing
     seq=(TaskEvent.objects.filter(task=task).aggregate(n=Max("seq"))["n"] or 0)+1
-    return TaskEvent.objects.create(task=task,seq=seq,kind=kind,payload=payload,upstream_event_ref=upstream_ref)
+    event=TaskEvent.objects.create(task=task,seq=seq,kind=kind,payload=payload,upstream_event_ref=upstream_ref)
+    from apps.webhooks.services import enqueue
+    enqueue(event)
+    return event
 
 def events_after(task,after=0):
     if not isinstance(after,int) or after<0:raise ValueError("Invalid cursor")

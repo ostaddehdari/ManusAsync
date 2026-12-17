@@ -53,3 +53,5 @@ handler500 = "apps.api.errors.server_error"
 urlpatterns += [path("api/v1/tasks/<uuid:task_id>/messages/", tasks.followup)]
 from apps.api import schema
 urlpatterns += [path("api/schema/",schema.schema),path("api/docs/",schema.docs)]
+from apps.webhooks import views as webhooks
+urlpatterns += [path("api/v1/webhooks/",webhooks.collection)]
