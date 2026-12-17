@@ -1,6 +1,7 @@
 """Only clean, verified, scoped uploads may be attached to a synthetic task."""
 import hashlib
 from uuid import UUID
+from django.db.models import Q
 from apps.core.models import Artifact, TaskAttachment
 from apps.artifacts.services import artifact_path, bytes_limit, validate, DEFAULT_MAX
 from manusasync.provider import AttachmentInput
@@ -16,10 +17,12 @@ def normalize_ids(ids):
 def available(conversation,actor,key,ids):
     if key and not {"files:write","artifacts:read"} <= set(key.scopes):
         raise ValueError("Attachment scope required")
-    q=Artifact.objects.select_for_update().filter(pk__in=ids,task__conversation=conversation,
-        task__requester=actor,task__account=conversation.account,origin="input",status="active")
+    existing=Q(task__conversation=conversation,task__requester=actor,task__account=conversation.account)
+    draft=Q(task__isnull=True,draft_conversation=conversation,draft_requester=actor)
     if key:
-        q=q.filter(task__key=key)
+        existing &= Q(task__key=key)
+        draft &= Q(draft_key=key)
+    q=Artifact.objects.select_for_update(of=("self",)).filter(existing|draft,pk__in=ids,origin="input",status="active")
     rows=list(q.order_by("pk"))
     if len(rows)!=len(ids):
         raise ValueError("Attachment unavailable")
@@ -30,7 +33,7 @@ def load_inputs(task):
     result=[]; total=0; limit=bytes_limit(task)
     for ref in rows:
         a=ref.artifact; source=a.task
-        if (a.status!="active" or a.origin!="input" or source.requester_id!=task.requester_id or
+        if (source is None or a.status!="active" or a.origin!="input" or source.requester_id!=task.requester_id or
             source.conversation_id!=task.conversation_id or source.account_id!=task.account_id or
             (task.key_id and source.key_id!=task.key_id)):
             raise ValueError("Attachment unavailable")

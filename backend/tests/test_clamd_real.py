@@ -1,4 +1,4 @@
-"""Opt-in integration test with an actual local ClamAV daemon and inert fixture signature."""
+"""Opt-in integration test with an actual local ClamAV engine and inert fixture signature."""
 import os
 import tempfile
 from unittest import skipUnless
@@ -9,9 +9,9 @@ from apps.tasks.services import submit
 from apps.artifacts.services import save_artifact
 from apps.artifacts.scanner import scan_quarantined
 
-@skipUnless(os.environ.get("MANUS_CLAMD_INTEGRATION")=="1","requires real clamd fixture socket")
+@skipUnless(os.environ.get("MANUS_CLAMD_INTEGRATION")=="1","requires real ClamAV fixture engine")
 class ClamdIntegration(TestCase):
-    def test_real_daemon_quarantine(self):
+    def test_real_engine_quarantine(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ",{"MANUS_ARTIFACT_ROOT":tmp}):
             u=User.objects.create_user("clamd@example.test","pass")
             w=Workspace.objects.create(owner=u,name="scanner")

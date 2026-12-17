@@ -212,7 +212,10 @@ class TaskEvent(Base):
 
 
 class Artifact(Base):
-    task = models.ForeignKey(Task, on_delete=models.CASCADE)
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, null=True, blank=True)
+    draft_conversation = models.ForeignKey(Conversation, on_delete=models.PROTECT, null=True, blank=True)
+    draft_requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
+    draft_key = models.ForeignKey(ApiKey, on_delete=models.PROTECT, null=True, blank=True)
     filename = models.CharField(max_length=255)
     mime = models.CharField(max_length=100)
     bytes = models.PositiveBigIntegerField()
@@ -222,7 +225,11 @@ class Artifact(Base):
     status = models.CharField(max_length=16, default="active")
     deleted_at = models.DateTimeField(null=True, blank=True)
     class Meta:
-        indexes = [models.Index(fields=["task","status"])]
+        indexes = [models.Index(fields=["task","status"]),models.Index(fields=["draft_conversation","status"])]
+        constraints = [models.CheckConstraint(condition=(
+            Q(task__isnull=False,draft_conversation__isnull=True,draft_requester__isnull=True,draft_key__isnull=True)
+            | Q(task__isnull=True,draft_conversation__isnull=False,draft_requester__isnull=False,origin="input")
+        ),name="artifact_task_or_draft_scope")]
 
 
 class TaskAttachment(Base):

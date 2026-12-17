@@ -62,7 +62,10 @@ class ManusProvider:
             raise ProviderError("LIVE_DISABLED", "Live Manus requires explicit opt-in")
         if not self._key or not self._key.strip() or any(c in self._key for c in "\r\n"):
             raise ProviderError("AUTH_REQUIRED", "Set MANUS_API_KEY securely")
-        return await asyncio.to_thread(self._transport, method, endpoint, params, body, self._key)
+        result = await asyncio.to_thread(self._transport, method, endpoint, params, body, self._key)
+        if not isinstance(result, dict) or result.get("ok") is not True:
+            raise ProviderError("PROTOCOL", "Invalid provider response envelope")
+        return result
 
     async def check(self):
         await self._call("GET", "task.list", {"limit": 1})
@@ -118,12 +121,20 @@ class ManusProvider:
             page = data.get("messages")
             if not isinstance(page, list):
                 raise ProviderError("PROTOCOL", "Invalid message page")
+            if len(page)>100:
+                raise ProviderError("PROTOCOL", "Message page exceeds requested limit")
             for event in page:
-                if not isinstance(event, dict) or not isinstance(event.get("id"), str):
+                if not isinstance(event, dict) or not isinstance(event.get("id"), str) or not event["id"]:
                     raise ProviderError("PROTOCOL", "Invalid message ID")
+                if "type" in event and not isinstance(event["type"],str):
+                    raise ProviderError("PROTOCOL", "Invalid message type")
+                if event.get("type")=="assistant_message" and not isinstance(event.get("assistant_message"),dict):
+                    raise ProviderError("PROTOCOL", "Invalid assistant message")
                 if event["id"] not in seen_ids:
                     result.append(event)
                     seen_ids.add(event["id"])
+            if "has_more" in data and not isinstance(data["has_more"],bool):
+                raise ProviderError("PROTOCOL", "Invalid pagination flag")
             if not data.get("has_more"):
                 return result
             cursor = data.get("next_cursor")
@@ -137,7 +148,9 @@ class ManusProvider:
         detail = (await self._call("GET", "task.detail", {"task_id": task_id})).get("task")
         if not isinstance(detail, dict) or detail.get("id") != task_id:
             raise ProviderError("PROTOCOL", "Task detail mismatch")
-        status = STATUS.get(detail.get("status"), TaskStatus.UNKNOWN)
+        label=detail.get("status")
+        if not isinstance(label,str):raise ProviderError("PROTOCOL", "Invalid task status")
+        status = STATUS.get(label, TaskStatus.UNKNOWN)
         if detail.get("status") == "stopped":
             if detail.get("has_running_background_jobs"):
                 status = TaskStatus.RUNNING

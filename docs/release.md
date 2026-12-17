@@ -14,3 +14,5 @@ queued attachment-dependent tasks; previous code cannot interpret the
 new links. Preserve the database and file volume. The CI rehearsal uses
 the previous pinned images with migration 0003 retained, not a destructive
 migration reversal.
+
+Migration 0004 adds nullable draft input scope fields and a check constraint. Old successful task-linked writes remain valid. Drain attachment-dependent jobs before rollback; older builds cannot use unbound conversation drafts. Do not reverse migrations automatically while such drafts exist. CI reuses the synthetic DB and volumes and tests the old image against the new schema.

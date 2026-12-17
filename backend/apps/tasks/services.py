@@ -42,6 +42,11 @@ def submit(conversation,actor,key,prompt,output_types,model,idempotency,attachme
     if attachments:
         from apps.artifacts.services import bytes_limit
         if sum(a.bytes for a in attachments)>bytes_limit(task):raise ValueError("Attachment quota")
+        for a in attachments:
+            if a.task_id is None:
+                a.task=task
+                a.draft_conversation=None;a.draft_requester=None;a.draft_key=None
+                a.save(update_fields=["task","draft_conversation","draft_requester","draft_key"])
         TaskAttachment.objects.bulk_create([TaskAttachment(task=task,artifact=a) for a in attachments])
     append_event(task.pk,"status",{"state":"queued"})
     return task,True

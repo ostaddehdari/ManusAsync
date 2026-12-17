@@ -139,3 +139,50 @@ class ArtifactTests(TestCase):
         r=self.client.post("/api/v1/tasks/",payload,content_type="application/json",HTTP_IDEMPOTENCY_KEY="samekey",HTTP_AUTHORIZATION="Bearer "+raw1)
         self.assertEqual(r.status_code,202)
         self.assertEqual(Task.objects.get(pk=r.json()["id"]).attachments.count(),1)
+
+    def test_draft_before_first_task_and_restored_list(self):
+        from apps.artifacts.scanner import scan_quarantined
+        from apps.core.models import Task,TaskAttachment
+        cid=str(self.c.pk)
+        f=SimpleUploadedFile("first.txt",b"first message fixture",content_type="text/plain")
+        r=self.client.post("/api/v1/uploads/",{"conversation_id":cid,"file":f})
+        self.assertEqual(r.status_code,201)
+        aid=r.json()["id"];self.assertIsNone(Artifact.objects.get(pk=aid).task_id)
+        self.assertEqual(Task.objects.count(),0)
+        self.assertEqual(self.client.get("/api/v1/uploads/",{"conversation_id":cid}).json()["results"][0]["id"],aid)
+        body={"conversation_id":cid,"prompt":"first","attachment_ids":[aid]}
+        def send():
+            return self.client.post("/api/v1/tasks/",body,content_type="application/json",HTTP_IDEMPOTENCY_KEY="first")
+        self.assertEqual(send().status_code,422)
+        with patch("apps.artifacts.scanner.scan_bytes",return_value="clean"):
+            self.assertEqual(scan_quarantined(aid),"clean")
+        r=send();self.assertEqual(r.status_code,202)
+        task=Task.objects.get(pk=r.json()["id"])
+        a=Artifact.objects.get(pk=aid)
+        self.assertEqual(a.task_id,task.pk);self.assertIsNone(a.draft_conversation_id)
+        self.assertEqual(TaskAttachment.objects.get(task=task).artifact_id,a.pk)
+        self.assertEqual(self.client.get("/api/v1/uploads/",{"conversation_id":cid}).json()["results"],[])
+        self.assertEqual(execute_one().state,"succeeded")
+        self.assertEqual(task.taskevent_set.get(kind="attachments").payload,{"count":1})
+        self.assertEqual(send().json()["id"],r.json()["id"])
+
+    def test_draft_scoping_and_limits(self):
+        from apps.artifacts.scanner import scan_quarantined
+        from apps.keys.services import issue
+        _,raw1=issue(self.c.account,self.u,"draft-one",["tasks:write","tasks:read","files:write","artifacts:read"])
+        _,raw2=issue(self.c.account,self.u,"draft-two",["tasks:write","tasks:read","files:write","artifacts:read"])
+        cid=str(self.c.pk)
+        for i in range(5):
+            f=SimpleUploadedFile("file.txt",b"fixture",content_type="text/plain")
+            r=self.client.post("/api/v1/uploads/",{"conversation_id":cid,"file":f},HTTP_AUTHORIZATION="Bearer "+raw1)
+            self.assertEqual(r.status_code,201)
+        aid=r.json()["id"]
+        f=SimpleUploadedFile("six.txt",b"fixture",content_type="text/plain")
+        self.assertEqual(self.client.post("/api/v1/uploads/",{"conversation_id":cid,"file":f},HTTP_AUTHORIZATION="Bearer "+raw1).status_code,422)
+        self.assertEqual(self.client.get(f"/api/v1/uploads/{aid}/",HTTP_AUTHORIZATION="Bearer "+raw2).status_code,404)
+        self.assertEqual(self.client.get("/api/v1/uploads/",{"conversation_id":cid},HTTP_AUTHORIZATION="Bearer "+raw2).json()["results"],[])
+        with patch("apps.artifacts.scanner.scan_bytes",return_value="clean"):
+            self.assertEqual(scan_quarantined(aid),"clean")
+        body={"conversation_id":cid,"prompt":"foreign","attachment_ids":[aid]}
+        self.assertEqual(self.client.post("/api/v1/tasks/",body,content_type="application/json",HTTP_IDEMPOTENCY_KEY="foreign",HTTP_AUTHORIZATION="Bearer "+raw2).status_code,422)
+        self.assertEqual(self.client.post(f"/api/v1/artifacts/{aid}/delete/",HTTP_AUTHORIZATION="Bearer "+raw1).status_code,200)

@@ -100,3 +100,21 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProviderError):
             await self.p.submit(req)
         self.assertEqual(self.transport.calls,[])
+
+    async def test_bad_protocol_fails_closed(self):
+        for bad in (None,[],{"ok":False}):
+            p=ManusProvider(enabled=True,key="synthetic",transport=lambda *args:bad)
+            with self.assertRaises(ProviderError) as e:await p.check()
+            self.assertEqual(e.exception.code,"PROTOCOL")
+
+    async def test_malformed_message_and_cursor(self):
+        for page in ({"ok":True,"messages":[{"id":"1","type":"assistant_message","assistant_message":"not-object"}]},
+                     {"ok":True,"messages":[],"has_more":"false"},
+                     {"ok":True,"messages":[],"has_more":True,"next_cursor":"repeat"}):
+            def transport(method,endpoint,*args):
+                if endpoint=="task.create":return {"ok":True,"task_id":"fixture"}
+                return page
+            p=ManusProvider(enabled=True,key="synthetic",transport=transport)
+            task=await p.submit(TaskRequest("synthetic"))
+            with self.assertRaises(ProviderError) as e:await p.messages(task.id)
+            self.assertEqual(e.exception.code,"PROTOCOL")

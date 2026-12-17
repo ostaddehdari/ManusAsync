@@ -39,9 +39,11 @@ def build_schema():
     add("/tasks/{task_id}/artifacts/","get","List private artifacts",both)
     add("/artifacts/{artifact_id}/download/","get","Download authorized file",both)
     add("/artifacts/{artifact_id}/delete/","post","Logically delete artifact",both)
+    add("/uploads/","get","List conversation draft inputs",both)
+    paths["/uploads/"]["get"]["parameters"]=[{"name":"conversation_id","in":"query","required":True,"schema":{"type":"string","format":"uuid"}}]
     add("/uploads/","post","Quarantine file",both,success="201")
     add("/uploads/{artifact_id}/","get","Check input scan status",both)
-    paths["/uploads/"]["post"]["requestBody"]={"required":True,"content":{"multipart/form-data":{"schema":{"type":"object","required":["task_id","file"],"properties":{"task_id":{"type":"string","format":"uuid"},"file":{"type":"string","format":"binary"}}}}}}
+    paths["/uploads/"]["post"]["requestBody"]={"required":True,"content":{"multipart/form-data":{"schema":{"type":"object","required":["file"],"oneOf":[{"required":["task_id"]},{"required":["conversation_id"]}],"properties":{"task_id":{"type":"string","format":"uuid"},"conversation_id":{"type":"string","format":"uuid"},"file":{"type":"string","format":"binary"}}}}}}
     add("/dashboard/","get","User dashboard")
     add("/admin/users/","get","Admin user list")
     add("/admin/users/","post","Admin create user",success="201")

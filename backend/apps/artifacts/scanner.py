@@ -1,8 +1,9 @@
-"""Fail-closed quarantine scanning with an operator-managed clamd UNIX socket."""
+"""Fail-closed scan: explicit operator-selected local daemon or ClamAV CLI."""
 import hashlib
 import os
 import socket
 import struct
+import subprocess
 from django.db import transaction
 from apps.core.models import Artifact
 from apps.artifacts.services import artifact_path, DEFAULT_MAX, validate
@@ -33,6 +34,28 @@ def scan_bytes(data, socket_path):
         pass
     return "unavailable"
 
+def scan_cli(data, executable, database=None):
+    # Operator configuration only. Never run through a shell or expose file bytes/logs.
+    if not executable or not os.path.isabs(executable) or (database and not os.path.isabs(database)):
+        return "unavailable"
+    cmd=[executable,"--no-summary","--stdout"]
+    if database:cmd.append("--database="+database)
+    cmd.append("-")
+    try:
+        result=subprocess.run(cmd,input=data,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                              timeout=30,check=False)
+    except (OSError,subprocess.SubprocessError):
+        return "unavailable"
+    return {0:"clean",1:"infected"}.get(result.returncode,"unavailable")
+
+def configured_scan(data):
+    socket_path=os.environ.get("MANUS_CLAMD_SOCKET")
+    executable=os.environ.get("MANUS_CLAMSCAN_PATH")
+    # Ambiguous configuration must not silently fall through to a weaker scanner.
+    if socket_path and executable:return "unavailable"
+    if executable:return scan_cli(data,executable,os.environ.get("MANUS_CLAMSCAN_DATABASE"))
+    return scan_bytes(data,socket_path)
+
 @transaction.atomic
 def scan_quarantined(artifact_id):
     a = Artifact.objects.select_for_update().filter(pk=artifact_id,status="quarantined").first()
@@ -46,7 +69,7 @@ def scan_quarantined(artifact_id):
             return "invalid"
     except (OSError, ValueError):
         return "invalid"
-    verdict = scan_bytes(data, os.environ.get("MANUS_CLAMD_SOCKET"))
+    verdict = configured_scan(data)
     if verdict == "clean":
         a.status = "active"
     elif verdict == "infected":

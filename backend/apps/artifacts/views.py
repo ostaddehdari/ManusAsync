@@ -1,8 +1,9 @@
 from django.http import Http404,JsonResponse,FileResponse
-from django.views.decorators.http import require_GET,require_POST
-from apps.api.access import principal,task_for,tasks_for
+from django.views.decorators.http import require_GET,require_POST,require_http_methods
+from django.db.models import Q
+from apps.api.access import principal,task_for,tasks_for,conversation_for,conversations_for
 from apps.tasks.views import session_or_bearer
-from apps.artifacts.services import artifact_path,delete_artifact,save_artifact,bytes_limit
+from apps.artifacts.services import artifact_path,delete_artifact,save_artifact,bytes_limit,save_draft,account_bytes_limit
 from apps.core.models import Artifact
 from apps.identity.views import error
 
@@ -15,8 +16,13 @@ def collection(request,task_id):
     task=task_for(user,key,task_id)
     return JsonResponse({"results":[info(a) for a in Artifact.objects.filter(task=task,status="active")]})
 
+def scoped_artifacts(user,key):
+    draft=Q(task__isnull=True,draft_conversation__in=conversations_for(user,key),draft_requester=user)
+    if key:draft &= Q(draft_key=key)
+    return Artifact.objects.filter(Q(task__in=tasks_for(user,key))|draft)
+
 def visible(user,key,artifact_id):
-    a=Artifact.objects.filter(pk=artifact_id,task__in=tasks_for(user,key),status="active").first()
+    a=scoped_artifacts(user,key).filter(pk=artifact_id,status="active").first()
     if not a:raise Http404
     return a
 
@@ -34,20 +40,30 @@ def download(request,artifact_id):
 def delete(request,artifact_id):
     user,key=principal(request,"files:write")
     if not user:return error("UNAUTHORIZED","مجوز کافی نیست",401)
-    a=Artifact.objects.filter(pk=artifact_id,task__in=tasks_for(user,key),status__in=("active","quarantined","rejected")).first()
+    a=scoped_artifacts(user,key).filter(pk=artifact_id,status__in=("active","quarantined","rejected")).first()
     if not a:raise Http404
     delete_artifact(a);return JsonResponse({"status":"deleted"})
 
 @session_or_bearer
-@require_POST
+@require_http_methods(["GET","POST"])
 def upload(request):
     user,key=principal(request,"files:write")
     if not user:return error("UNAUTHORIZED","مجوز کافی نیست",401)
+    if request.method=="GET":
+        c=conversation_for(user,key,request.GET.get("conversation_id"))
+        rows=scoped_artifacts(user,key).filter(task__isnull=True,draft_conversation=c,status__in=("active","quarantined","rejected")).order_by("created_at")[:5]
+        return JsonResponse({"results":[info(a) for a in rows]})
     try:
-        t=task_for(user,key,request.POST["task_id"]);f=request.FILES["file"]
-        limit=bytes_limit(t)
+        f=request.FILES["file"]
+        task_id=request.POST.get("task_id");conversation_id=request.POST.get("conversation_id")
+        if bool(task_id)==bool(conversation_id):raise ValueError("Choose one upload scope")
+        if task_id:
+            t=task_for(user,key,task_id);limit=bytes_limit(t)
+        else:
+            c=conversation_for(user,key,conversation_id);limit=account_bytes_limit(c.account,key)
         if f.size>limit:return error("FILE_TOO_LARGE","حجم فایل بیش از حد مجاز است",413)
-        a=save_artifact(t,f.name,f.content_type,f.read(limit+1),status="quarantined",origin="input")
+        data=f.read(limit+1)
+        a=save_artifact(t,f.name,f.content_type,data,status="quarantined",origin="input") if task_id else save_draft(c,user,key,f.name,f.content_type,data)
         return JsonResponse(info(a),status=201)
     except (ValueError,UnicodeError,KeyError):return error("INVALID_FILE","فایل نامعتبر است",422)
 
@@ -56,6 +72,6 @@ def upload(request):
 def upload_status(request,artifact_id):
     user,key=principal(request,"files:write")
     if not user:return error("UNAUTHORIZED","مجوز کافی نیست",401)
-    a=Artifact.objects.filter(pk=artifact_id,task__in=tasks_for(user,key),origin="input").first()
+    a=scoped_artifacts(user,key).filter(pk=artifact_id,origin="input").first()
     if not a:raise Http404
     return JsonResponse(info(a))

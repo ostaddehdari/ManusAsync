@@ -4,7 +4,7 @@ from apps.artifacts.scanner import scan_quarantined
 from apps.core.models import Artifact
 
 class Command(BaseCommand):
-    help = "Scan quarantined inputs using configured private clamd socket; never release on failure"
+    help = "Scan quarantined inputs using configured private clamd socket or clamscan command; never release on failure"
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=20)
     def handle(self, *args, **options):
