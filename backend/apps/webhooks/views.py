@@ -15,7 +15,7 @@ def collection(request):
         data=json.loads(request.body);m=membership_for(request.user,data["workspace_id"],["owner","admin"])
         url=data["url"];validate_destination(url)
         ref=data["secret_ref"]
-        if not re.fullmatch(r"MANUS_WEBHOOK_SECRET_[A-Z0-9_]{1,80}",ref):raise ValueError
+        if not re.fullmatch(r"MANUS_WEBHOOK_SECRET_"+m.workspace.pk.hex.upper()+r"_[A-Z0-9_]{1,40}",ref):raise ValueError
         events=data["events"]
         if not isinstance(events,list) or not events or any(x not in ("done","status","error") for x in events):raise ValueError
         s=WebhookSubscription.objects.create(workspace=m.workspace,target_url=url,secret_ref=ref,events=events,enabled=data.get("enabled") is True)

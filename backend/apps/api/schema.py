@@ -41,6 +41,16 @@ def build_schema():
     add("/artifacts/{artifact_id}/delete/","post","Logically delete artifact",both)
     add("/uploads/","post","Quarantine file",both,success="201")
     paths["/uploads/"]["post"]["requestBody"]={"required":True,"content":{"multipart/form-data":{"schema":{"type":"object","required":["task_id","file"],"properties":{"task_id":{"type":"string","format":"uuid"},"file":{"type":"string","format":"binary"}}}}}}
+    add("/dashboard/","get","User dashboard")
+    add("/admin/users/","get","Admin user list")
+    add("/admin/users/","post","Admin create user",success="201")
+    add("/admin/users/{user_id}/","patch","Suspend or activate user")
+    add("/admin/overview/","get","Admin overview")
+    add("/admin/audit/","get","Sanitized audit")
+    add("/admin/quotas/","get","Quota settings")
+    add("/admin/quotas/","post","Update quota")
+    add("/webhooks/","get","List webhook subscriptions")
+    add("/webhooks/","post","Create opted-in webhook",success="201")
     return {"openapi":"3.0.3","info":{"title":"ManusAsync API","version":"0.1.0","description":"Authorized asynchronous tasks. Mock outputs are synthetic; real capabilities require live acceptance."},"servers":[{"url":"/ManusAsync/api/v1"}],"paths":paths,"components":{"securitySchemes":{"Session":{"type":"apiKey","in":"cookie","name":"sessionid"},"Bearer":{"type":"http","scheme":"bearer"}}}}
 
 @require_GET

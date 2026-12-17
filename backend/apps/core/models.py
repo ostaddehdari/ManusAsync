@@ -270,3 +270,8 @@ class WebhookDelivery(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["subscription","event","attempt"],name="unique_webhook_delivery")]
         indexes = [models.Index(fields=["state","next_at"])]
+
+class AuthThrottle(models.Model):
+    digest = models.CharField(max_length=64,primary_key=True)
+    count = models.PositiveIntegerField(default=0)
+    window_started = models.DateTimeField(default=timezone.now)

@@ -65,3 +65,8 @@ urlpatterns += [
     path("api/v1/admin/audit/",admin.audit),
     path("api/v1/admin/quotas/",admin.quotas),
 ]
+urlpatterns += [
+    path("api/v1/auth/password/change/",identity.change_password),
+    path("api/v1/auth/password/reset/",identity.reset_request),
+    path("api/v1/auth/password/reset/confirm/",identity.reset_confirm),
+]

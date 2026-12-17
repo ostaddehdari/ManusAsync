@@ -73,3 +73,18 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 11 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 MIDDLEWARE.insert(0,"apps.api.errors.CorrelationMiddleware")
 CSRF_FAILURE_VIEW = "apps.api.errors.csrf_failure"
+MANUS_EMAIL_ENABLED = os.environ.get("MANUS_EMAIL_ENABLED") == "1"
+MANUS_PUBLIC_BASE_URL = os.environ.get("MANUS_PUBLIC_BASE_URL","")
+if MANUS_PUBLIC_BASE_URL and not MANUS_PUBLIC_BASE_URL.startswith("https://"):
+    raise ImproperlyConfigured("MANUS_PUBLIC_BASE_URL must use HTTPS")
+EMAIL_BACKEND = os.environ.get("DJANGO_EMAIL_BACKEND","django.core.mail.backends.smtp.EmailBackend")
+EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST","localhost")
+EMAIL_PORT = int(os.environ.get("DJANGO_EMAIL_PORT","587"))
+EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_USER","")
+EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_PASSWORD","")
+EMAIL_USE_TLS = True
+EMAIL_TIMEOUT = 10
+DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_FROM_EMAIL","noreply@example.invalid")
+PASSWORD_RESET_TIMEOUT = 1800
+if os.environ.get("MANUS_TRUST_TLS_PROXY") == "1":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO","https")

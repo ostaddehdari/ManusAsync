@@ -17,12 +17,18 @@ export default function Login({onSuccess}:{onSuccess:()=>Promise<void>}){
   const [password,setPassword]=useState('')
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
+  const [reset]=useState(()=>{const p=new URLSearchParams(window.location.search);return {uid:p.get('reset_uid'),token:p.get('reset_token')}})
+  const [mode,setMode]=useState(reset.uid&&reset.token?'confirm':'login')
+  const [notice,setNotice]=useState('')
+  useEffect(()=>{if(reset.uid&&reset.token)window.history.replaceState({},'',window.location.pathname)},[reset])
   async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{
-    await api('auth/login/',{method:'POST',body:JSON.stringify({email,password})});setPassword('');await onSuccess()
+    if(mode==='request'){await api('auth/password/reset/',{method:'POST',body:JSON.stringify({email})});setNotice('اگر حساب معتبر باشد، پیام بازیابی ارسال می‌شود.');setMode('login')}
+    else if(mode==='confirm'){await api('auth/password/reset/confirm/',{method:'POST',body:JSON.stringify({uid:reset.uid,token:reset.token,password})});setPassword('');setNotice('رمز تغییر کرد. وارد شوید.');setMode('login')}
+    else {await api('auth/login/',{method:'POST',body:JSON.stringify({email,password})});setPassword('');await onSuccess()}
   }catch(e){setError(e instanceof Error?e.message:'خطا در ورود')}finally{setBusy(false)}}
-  return <section className="auth-panel"><p className="eyebrow">فضای کاری هوشمند</p><h1>ورود به ManusAsync</h1><form onSubmit={submit}>
-    <label htmlFor="email">ایمیل</label><input id="email" type="email" dir="ltr" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/>
-    <label htmlFor="password">رمز عبور</label><input id="password" type="password" dir="ltr" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/>
-    {error&&<p role="alert" className="error">{error}</p>}<button type="submit" disabled={busy}>{busy?'در حال ورود…':'ورود'}</button>
-  </form></section>
+  return <section className="auth-panel"><p className="eyebrow">فضای کاری هوشمند</p><h1>{mode==='login'?'ورود به ManusAsync':'بازیابی رمز عبور'}</h1>{notice&&<p role="status">{notice}</p>}<form onSubmit={submit}>
+    {mode!=='confirm'&&<><label htmlFor="email">ایمیل</label><input id="email" type="email" dir="ltr" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></>}
+    {mode!=='request'&&<><label htmlFor="password">{mode==='confirm'?'رمز جدید':'رمز عبور'}</label><input id="password" type="password" dir="ltr" autoComplete={mode==='confirm'?'new-password':'current-password'} required value={password} onChange={e=>setPassword(e.target.value)}/></>}
+    {error&&<p role="alert" className="error">{error}</p>}<button type="submit" disabled={busy}>{busy?'در حال پردازش…':mode==='login'?'ورود':'ادامه'}</button>
+  </form><button className="secondary" onClick={()=>{setMode(mode==='login'?'request':'login');setError('');setNotice('')}}>{mode==='login'?'فراموشی رمز عبور':'بازگشت به ورود'}</button></section>
 }
