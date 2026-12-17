@@ -13,7 +13,7 @@ def error(code, message, status):
     return JsonResponse({"error":{"code":code,"message":message}},status=status)
 
 def profile(user):
-    return {"id":str(user.pk),"email":user.email,"display_name":user.display_name,"is_staff":user.is_staff}
+    return {"id":str(user.pk),"email":user.email,"display_name":user.display_name,"is_staff":user.is_staff,"is_admin":user.is_superuser}
 
 @require_GET
 @ensure_csrf_cookie

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import {api, clearSession} from '../../lib/api'
 
-export type Profile = {id:string,email:string,display_name:string,is_staff:boolean}
+export type Profile = {id:string,email:string,display_name:string,is_staff:boolean,is_admin:boolean}
 type Session = {user:Profile,workspaces:{id:string,name:string}[]}
 export function useSession(){
   const [session,setSession]=useState<Session|null>(null)

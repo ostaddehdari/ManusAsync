@@ -57,3 +57,11 @@ from apps.webhooks import views as webhooks
 urlpatterns += [path("api/v1/webhooks/",webhooks.collection)]
 from apps.dashboard.views import overview
 urlpatterns += [path("api/v1/dashboard/",overview)]
+from apps.audit import views as admin
+urlpatterns += [
+    path("api/v1/admin/users/",admin.users),
+    path("api/v1/admin/users/<uuid:user_id>/",admin.user_detail),
+    path("api/v1/admin/overview/",admin.overview),
+    path("api/v1/admin/audit/",admin.audit),
+    path("api/v1/admin/quotas/",admin.quotas),
+]
