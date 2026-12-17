@@ -218,10 +218,18 @@ class Artifact(Base):
     bytes = models.PositiveBigIntegerField()
     sha256 = models.CharField(max_length=64)
     storage_key = models.CharField(max_length=300, unique=True)
+    origin = models.CharField(max_length=10, default="output", db_default="output")
     status = models.CharField(max_length=16, default="active")
     deleted_at = models.DateTimeField(null=True, blank=True)
     class Meta:
         indexes = [models.Index(fields=["task","status"])]
+
+
+class TaskAttachment(Base):
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="attachments")
+    artifact = models.ForeignKey(Artifact, on_delete=models.PROTECT)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["task","artifact"], name="unique_task_attachment")]
 
 
 class UsageEvent(Base):

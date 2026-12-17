@@ -45,6 +45,7 @@ urlpatterns += [
     path("api/v1/artifacts/<uuid:artifact_id>/download/", artifacts.download),
     path("api/v1/artifacts/<uuid:artifact_id>/delete/", artifacts.delete),
     path("api/v1/uploads/", artifacts.upload),
+    path("api/v1/uploads/<uuid:artifact_id>/", artifacts.upload_status),
 ]
 handler400 = "apps.api.errors.bad_request"
 handler403 = "apps.api.errors.forbidden"

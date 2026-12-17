@@ -6,7 +6,7 @@ from apps.artifacts.services import artifact_path,delete_artifact,save_artifact,
 from apps.core.models import Artifact
 from apps.identity.views import error
 
-def info(a):return {"id":str(a.pk),"filename":a.filename,"mime":a.mime,"bytes":a.bytes,"sha256":a.sha256,"status":a.status}
+def info(a):return {"id":str(a.pk),"filename":a.filename,"mime":a.mime,"bytes":a.bytes,"sha256":a.sha256,"status":a.status,"origin":a.origin}
 
 @require_GET
 def collection(request,task_id):
@@ -47,6 +47,15 @@ def upload(request):
         t=task_for(user,key,request.POST["task_id"]);f=request.FILES["file"]
         limit=bytes_limit(t)
         if f.size>limit:return error("FILE_TOO_LARGE","حجم فایل بیش از حد مجاز است",413)
-        a=save_artifact(t,f.name,f.content_type,f.read(limit+1),status="quarantined")
+        a=save_artifact(t,f.name,f.content_type,f.read(limit+1),status="quarantined",origin="input")
         return JsonResponse(info(a),status=201)
     except (ValueError,UnicodeError,KeyError):return error("INVALID_FILE","فایل نامعتبر است",422)
+
+
+@require_GET
+def upload_status(request,artifact_id):
+    user,key=principal(request,"files:write")
+    if not user:return error("UNAUTHORIZED","مجوز کافی نیست",401)
+    a=Artifact.objects.filter(pk=artifact_id,task__in=tasks_for(user,key),origin="input").first()
+    if not a:raise Http404
+    return JsonResponse(info(a))

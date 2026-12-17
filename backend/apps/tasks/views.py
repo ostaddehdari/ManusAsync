@@ -43,10 +43,10 @@ def collection(request):
                 old=Task.objects.filter(account=account,requester=user,key=key,idempotency_key=token).first() if token else None
                 c=old.conversation if old else Conversation.objects.create(workspace=account.workspace,owner=user,account=account,title="گفتگوی جدید")
                 if c.account.provider=="manus" and c.task_set.exists() and not old:return error("UNSUPPORTED","پیام بعدی اتصال واقعی هنوز تأیید نشده است",422)
-                t,_=submit(c,user,key,data["prompt"],data.get("output_types",["text"]),data.get("model",""),token)
+                t,_=submit(c,user,key,data["prompt"],data.get("output_types",["text"]),data.get("model",""),token,data.get("attachment_ids"))
                 return JsonResponse(info(t),status=202)
         if c.account.provider=="manus" and c.task_set.exists():return error("UNSUPPORTED","پیام بعدی اتصال واقعی هنوز تأیید نشده است",422)
-        t,_=submit(c,user,key,data["prompt"],data.get("output_types",["text"]),data.get("model",""),request.headers.get("Idempotency-Key"))
+        t,_=submit(c,user,key,data["prompt"],data.get("output_types",["text"]),data.get("model",""),request.headers.get("Idempotency-Key"),data.get("attachment_ids"))
         return JsonResponse(info(t),status=202)
     except Conflict:return error("IDEMPOTENCY_CONFLICT","شناسه درخواست قبلاً مصرف شده",409)
     except QuotaExceeded:return error("QUOTA_EXCEEDED","سقف مصرف تکمیل شده است",429)
@@ -97,7 +97,7 @@ def followup(request,task_id):
     if original.account.provider=="manus":return error("UNSUPPORTED","پیام بعدی واقعی هنوز تأیید نشده",422)
     try:
         data=json.loads(request.body)
-        task,_=submit(original.conversation,user,key,data["prompt"],data.get("output_types",["text"]),data.get("model",""),request.headers.get("Idempotency-Key"))
+        task,_=submit(original.conversation,user,key,data["prompt"],data.get("output_types",["text"]),data.get("model",""),request.headers.get("Idempotency-Key"),data.get("attachment_ids"))
         return JsonResponse(info(task),status=202)
     except Conflict:return error("IDEMPOTENCY_CONFLICT","شناسه درخواست قبلاً مصرف شده",409)
     except QuotaExceeded:return error("QUOTA_EXCEEDED","سقف مصرف تکمیل شده است",429)

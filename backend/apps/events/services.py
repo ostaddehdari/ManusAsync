@@ -1,7 +1,7 @@
 from django.db import transaction
 from django.db.models import Max
 from apps.core.models import Task, TaskEvent
-ALLOWED={"delta":{"text"},"status":{"state"},"error":{"code"},"artifact":{"artifact_id","mime","filename"},"done":{"state"}}
+ALLOWED={"delta":{"text"},"status":{"state"},"error":{"code"},"artifact":{"artifact_id","mime","filename"},"done":{"state"},"attachments":{"count"}}
 @transaction.atomic
 def append_event(task_id,kind,payload,upstream_ref=None):
     if kind not in ALLOWED or not isinstance(payload,dict) or set(payload)-ALLOWED[kind]:

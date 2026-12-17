@@ -76,7 +76,7 @@ class ManusProvider:
             raise ProviderError("NOT_TRACKED", "Task not submitted by this adapter instance")
 
     async def submit(self, request: TaskRequest):
-        if request.output_types != ("text",) or request.conversation_id is not None:
+        if request.output_types != ("text",) or request.conversation_id is not None or request.attachments:
             raise ProviderError("UNSUPPORTED", "This stage supports new text tasks only")
         if request.model not in (None, "lite", "standard"):
             raise ProviderError("UNSUPPORTED", "Supported profiles: lite, standard")

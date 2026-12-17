@@ -91,3 +91,12 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProviderError) as e:
             await self.p.submit(TaskRequest("different", idempotency_key="a"))
         self.assertEqual(e.exception.code, "IDEMPOTENCY_CONFLICT")
+
+    async def test_live_attachment_blocked_before_network(self):
+        import hashlib
+        from manusasync.provider import AttachmentInput
+        data=b"synthetic"
+        req=TaskRequest("test",attachments=(AttachmentInput("a","text/plain",hashlib.sha256(data).hexdigest(),data),))
+        with self.assertRaises(ProviderError):
+            await self.p.submit(req)
+        self.assertEqual(self.transport.calls,[])

@@ -28,7 +28,7 @@ def validate(mime,data,max_bytes):
     if mime=="text/plain":data.decode("utf-8")
     if mime=="audio/mpeg" and not (data.startswith(b"ID3") or (len(data)>2 and data[0]==255 and data[1]&224==224)):raise ValueError("Invalid audio")
 
-def save_artifact(task,filename,mime,data,expected_sha=None,status="active"):
+def save_artifact(task,filename,mime,data,expected_sha=None,status="active",origin="output"):
     validate(mime,data,bytes_limit(task))
     clean=Path(filename).name.replace("\\","_")[:255]
     if not clean or clean in (".",".."):raise ValueError("Invalid filename")
@@ -38,7 +38,7 @@ def save_artifact(task,filename,mime,data,expected_sha=None,status="active"):
     fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
     try:
         with os.fdopen(fd,"wb") as f:f.write(data)
-        return Artifact.objects.create(task=task,filename=clean,mime=mime,bytes=len(data),sha256=digest,storage_key=key,status=status)
+        return Artifact.objects.create(task=task,filename=clean,mime=mime,bytes=len(data),sha256=digest,storage_key=key,status=status,origin=origin)
     except Exception:
         path.unlink(missing_ok=True)
         raise

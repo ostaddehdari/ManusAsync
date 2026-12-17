@@ -47,16 +47,18 @@ jobs:
       - run: npm run build
   container-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Isolated offline Compose rehearsal
+        with: {fetch-depth: 0}
+      - name: Isolated offline Compose rehearsal and prior-image rollback
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           envfile="$RUNNER_TEMP/manus-ci.env"
           backup="$RUNNER_TEMP/manus-ci.dump"
+          prior="$RUNNER_TEMP/manus-prior"
           {
             printf 'DJANGO_SECRET_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)"
@@ -64,15 +66,67 @@ jobs:
           } > "$envfile"
           dc=(docker compose --env-file "$envfile" --project-name manusasync-ci)
           trap '"${dc[@]}" down --volumes --remove-orphans >/dev/null; rm -f "$envfile" "$backup"' EXIT
+          git worktree add --detach "$prior" 9d0b359b508926c7c00b20906c94c985d1f5e0d2
+          prev=(docker compose --env-file "$envfile" --project-name manusasync-ci -f "$prior/compose.yaml")
+          "${prev[@]}" build backend worker web
+          for svc in backend worker web; do docker tag "manusasync-ci-$svc" "manusasync-ci-prior-$svc:rehearsal"; done
           "${dc[@]}" config --quiet
           "${dc[@]}" up -d --wait db
           "${dc[@]}" build backend worker web
+          for svc in backend worker web; do docker tag "manusasync-ci-$svc" "manusasync-ci-candidate-$svc:rehearsal"; done
           "${dc[@]}" run --rm backend python manage.py migrate --noinput
           "${dc[@]}" up -d --wait backend worker web
-          curl --retry 10 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:18080/ManusAsync/api/ready/
-          curl -fsS http://127.0.0.1:18080/ManusAsync/ >/dev/null
+          smoke() {
+            curl --retry 10 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:18080/ManusAsync/api/ready/
+            curl -fsS http://127.0.0.1:18080/ManusAsync/ >/dev/null
+          }
+          smoke
+          seed='from apps.core.models import User,Workspace,Membership,ProviderAccount,Conversation,Task; from apps.artifacts.services import save_artifact; u=User.objects.create_user("ci-marker@example.test"); w=Workspace.objects.create(owner=u,name="CI marker"); Membership.objects.create(workspace=w,user=u); a=ProviderAccount.objects.create(workspace=w,created_by=u,label="marker",provider="mock",state="active"); c=Conversation.objects.create(workspace=w,account=a,owner=u,title="marker"); t=Task.objects.create(conversation=c,account=a,requester=u,state="succeeded",prompt="synthetic marker"); save_artifact(t,"marker.txt","text/plain",b"synthetic rollback marker")'
+          verify='from apps.core.models import Artifact; from apps.artifacts.services import artifact_path; a=Artifact.objects.get(filename="marker.txt"); assert artifact_path(a).read_bytes()==b"synthetic rollback marker"; assert a.task.state=="succeeded"; print("Synthetic task and artifact preserved")'
+          "${dc[@]}" exec -T backend python manage.py shell -c "$seed"
           "${dc[@]}" exec -T db pg_dump -U manusasync -Fc manusasync > "$backup"
           "${dc[@]}" exec -T db createdb -U manusasync ci_restore
           "${dc[@]}" exec -T db pg_restore -U manusasync -d ci_restore < "$backup"
-          "${dc[@]}" exec -T db psql -U manusasync -d ci_restore -Atc 'select count(*) from django_migrations' | grep -E '^[1-9][0-9]*$'
-          echo 'Ephemeral Compose build/gateway smoke and separate restore passed'
+          "${dc[@]}" exec -T db psql -U manusasync -d ci_restore -Atc 'select count(*) from core_artifact' | grep -x 1
+          # Reuse the same synthetic volumes; no migration reversal, no external target.
+          "${dc[@]}" stop backend worker web
+          for svc in backend worker web; do docker tag "manusasync-ci-prior-$svc:rehearsal" "manusasync-ci-$svc"; done
+          "${dc[@]}" up -d --wait --no-build --no-deps --force-recreate backend worker web
+          for svc in backend worker web; do test "$(docker inspect -f '{{.Image}}' "$("${dc[@]}" ps -q "$svc")")" = "$(docker image inspect -f '{{.Id}}' "manusasync-ci-prior-$svc:rehearsal")"; done
+          smoke
+          "${dc[@]}" exec -T backend python manage.py shell -c "$verify"
+          "${dc[@]}" exec -T backend python manage.py shell -c 'from apps.core.models import Task; from apps.artifacts.services import save_artifact; save_artifact(Task.objects.get(prompt="synthetic marker"),"legacy-write.txt","text/plain",b"prior code write")'
+          "${dc[@]}" stop backend worker web
+          for svc in backend worker web; do docker tag "manusasync-ci-candidate-$svc:rehearsal" "manusasync-ci-$svc"; done
+          "${dc[@]}" up -d --wait --no-build --no-deps --force-recreate backend worker web
+          for svc in backend worker web; do test "$(docker inspect -f '{{.Image}}' "$("${dc[@]}" ps -q "$svc")")" = "$(docker image inspect -f '{{.Id}}' "manusasync-ci-candidate-$svc:rehearsal")"; done
+          smoke
+          "${dc[@]}" exec -T backend python manage.py shell -c "$verify"
+          "${dc[@]}" exec -T backend python manage.py shell -c 'from apps.core.models import Artifact; assert Artifact.objects.get(filename="legacy-write.txt").origin=="output"'
+          echo 'Actual prior and candidate Docker image rollback/forward rehearsal passed'
+  scanner-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r backend/requirements.txt && pip install -e .
+      - name: Actual local ClamAV quarantine integration with harmless local signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav-daemon
+          root=$(mktemp -d "$RUNNER_TEMP/manus-clamd.XXXXXX")
+          mkdir "$root/db"
+          python -c 'print("ManusAsync.Inert.CI:0:*:"+b"MANUSASYNC_INERT_TEST_MARKER_2026".hex())' > "$root/db/fixture.ndb"
+          printf 'Foreground yes\nLocalSocket %s/clamd.sock\nDatabaseDirectory %s/db\nStreamMaxLength 12M\n' "$root" "$root" > "$root/clamd.conf"
+          clamd --config-file="$root/clamd.conf" > "$root/clamd.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do test -S "$root/clamd.sock" && break; kill -0 "$pid" || { cat "$root/clamd.log"; exit 1; }; sleep 1; done
+          test -S "$root/clamd.sock"
+          cd backend
+          MANUS_TESTING=1 MANUS_CLAMD_INTEGRATION=1 MANUS_CLAMD_SOCKET="$root/clamd.sock" python manage.py test tests.test_clamd_real --verbosity 2
+          echo 'Actual ClamAV daemon released clean fixture and rejected inert signature fixture'

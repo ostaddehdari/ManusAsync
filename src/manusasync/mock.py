@@ -73,6 +73,8 @@ class MockProvider:
                 events.append(Event(len(events) + 1, kind, **kwargs))
             add("status", status=TaskStatus.QUEUED)
             add("status", status=TaskStatus.RUNNING)
+            if request.attachments:
+                add("attachments", text=str(len(request.attachments)))
             if "text" in request.output_types:
                 add("delta", text="پاسخ ")
                 add("delta", text="آزمایشی آفلاین")
@@ -123,3 +125,4 @@ class MockProvider:
             return self._files[task_id][artifact_id][1]
         except KeyError:
             raise ProviderError("NOT_FOUND", "Artifact not found") from None
+

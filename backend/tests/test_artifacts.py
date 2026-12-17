@@ -64,3 +64,78 @@ class ArtifactTests(TestCase):
         with patch("apps.artifacts.scanner.scan_bytes") as scanner:
             self.assertEqual(scan_quarantined(b.pk),"invalid")
             scanner.assert_not_called()
+
+    def test_scanned_input_followup_and_scope(self):
+        from apps.artifacts.scanner import scan_quarantined
+        from apps.core.models import Task,TaskAttachment
+        original,_=submit(self.c,self.u,None,"anchor",["text"],"","anchor")
+        self.assertEqual(execute_one().state,"succeeded")
+        f=SimpleUploadedFile("note.txt",b"private synthetic input",content_type="text/plain")
+        uploaded=self.client.post("/api/v1/uploads/",{"task_id":str(original.pk),"file":f}).json()
+        aid=uploaded["id"]
+        body={"conversation_id":str(self.c.pk),"prompt":"next","attachment_ids":[aid]}
+        def send(token):
+            return self.client.post("/api/v1/tasks/",body,content_type="application/json",HTTP_IDEMPOTENCY_KEY=token)
+        self.assertEqual(send("next").status_code,422)
+        with patch("apps.artifacts.scanner.scan_bytes",return_value="clean"):
+            self.assertEqual(scan_quarantined(aid),"clean")
+        self.assertEqual(self.client.get(f"/api/v1/uploads/{aid}/").json()["status"],"active")
+        r=send("next");self.assertEqual(r.status_code,202)
+        self.assertEqual(send("next").json()["id"],r.json()["id"])
+        target=Task.objects.get(pk=r.json()["id"])
+        self.assertEqual(TaskAttachment.objects.get(task=target).artifact_id.hex,aid.replace("-",""))
+        self.assertEqual(execute_one().state,"succeeded")
+        self.assertEqual(target.taskevent_set.get(kind="attachments").payload,{"count":1})
+        self.assertNotIn("private synthetic input",str(list(target.taskevent_set.values("payload"))))
+        # No other conversation may reuse the upload.
+        other=Conversation.objects.create(workspace=self.c.workspace,account=self.c.account,owner=self.u,title="other")
+        body["conversation_id"]=str(other.pk)
+        self.assertEqual(send("other").status_code,422)
+        stranger=User.objects.create_user("unrelated@example.test","pass")
+        self.client.force_login(stranger)
+        self.assertEqual(self.client.get(f"/api/v1/uploads/{aid}/").status_code,404)
+
+    def test_tampered_or_deleted_input_blocks_dispatch(self):
+        from apps.artifacts.services import save_artifact,artifact_path
+        from apps.core.models import TaskAttachment
+        t,_=submit(self.c,self.u,None,"anchor2",["text"],"","anchor2")
+        execute_one()
+        a=save_artifact(t,"note.txt","text/plain",b"safe synthetic",status="active",origin="input")
+        child,_=submit(self.c,self.u,None,"follow",["text"],"","follow",[str(a.pk)])
+        artifact_path(a).write_bytes(b"modified")
+        result=execute_one()
+        self.assertEqual(result.pk,child.pk);self.assertEqual(result.state,"failed")
+        self.assertEqual(result.error_code,"ATTACHMENT_UNAVAILABLE")
+        self.assertIsNone(result.dispatch_started_at)
+
+    def test_retention_dry_run_and_apply_only_deleted(self):
+        from datetime import timedelta
+        from django.core.management import call_command
+        from django.utils import timezone
+        from io import StringIO
+        from apps.artifacts.services import save_artifact,artifact_path
+        t,_=submit(self.c,self.u,None,"anchor3",["text"],"","anchor3")
+        old=save_artifact(t,"old.txt","text/plain",b"synthetic old")
+        keep=save_artifact(t,"keep.txt","text/plain",b"synthetic keep")
+        Artifact.objects.filter(pk=old.pk).update(status="deleted",deleted_at=timezone.now()-timedelta(days=91))
+        call_command("purge_artifacts",days=90,stdout=StringIO())
+        self.assertTrue(artifact_path(old).exists())
+        call_command("purge_artifacts",days=90,apply=True,stdout=StringIO())
+        self.assertFalse(artifact_path(old).exists());self.assertTrue(artifact_path(keep).exists())
+        old.refresh_from_db();self.assertEqual(old.status,"purged")
+
+    def test_bearer_attachment_scope_and_account_rejection(self):
+        from apps.artifacts.services import save_artifact
+        from apps.keys.services import issue
+        from apps.core.models import Task
+        key1,raw1=issue(self.c.account,self.u,"one",["tasks:write","tasks:read","files:write","artifacts:read"])
+        key2,raw2=issue(self.c.account,self.u,"two",["tasks:write","tasks:read","files:write","artifacts:read"])
+        anchor,_=submit(self.c,self.u,key1,"anchor",["text"],"","bearer1")
+        a=save_artifact(anchor,"note.txt","text/plain",b"synthetic",origin="input")
+        payload={"conversation_id":str(self.c.pk),"prompt":"follow","attachment_ids":[str(a.pk)]}
+        r=self.client.post("/api/v1/tasks/",payload,content_type="application/json",HTTP_IDEMPOTENCY_KEY="otherkey",HTTP_AUTHORIZATION="Bearer "+raw2)
+        self.assertEqual(r.status_code,422)
+        self.assertEqual(self.client.get(f"/api/v1/uploads/{a.pk}/",HTTP_AUTHORIZATION="Bearer "+raw2).status_code,404)
+        r=self.client.post("/api/v1/tasks/",payload,content_type="application/json",HTTP_IDEMPOTENCY_KEY="samekey",HTTP_AUTHORIZATION="Bearer "+raw1)
+        self.assertEqual(r.status_code,202)
+        self.assertEqual(Task.objects.get(pk=r.json()["id"]).attachments.count(),1)

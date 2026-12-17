@@ -13,9 +13,9 @@ from apps.accounts.services import cipher
 from apps.core.models import CredentialRef
 from django.utils import timezone
 
-async def run_mock(task):
+async def run_mock(task,attachments=()):
     provider=MockProvider()
-    upstream=await provider.submit(TaskRequest(task.prompt,tuple(task.output_types),model=task.model or None,idempotency_key=str(task.pk)))
+    upstream=await provider.submit(TaskRequest(task.prompt,tuple(task.output_types),model=task.model or None,idempotency_key=str(task.pk),attachments=attachments))
     events=[e async for e in provider.events(upstream.id)]
     files=[]
     for a in await provider.artifacts(upstream.id):
@@ -49,9 +49,16 @@ def execute_one():
     if not (is_mock or live_allowed):
         return transition(task.pk,"failed","LIVE_GATE_PENDING")
     try:
+        from apps.artifacts.attachments import load_inputs
+        try:
+            attachments=load_inputs(task)
+        except (ValueError,OSError,ProviderError):
+            return transition(task.pk,"failed","ATTACHMENT_UNAVAILABLE")
+        if attachments and not is_mock:
+            return transition(task.pk,"failed","LIVE_ATTACHMENTS_UNSUPPORTED")
         mark_dispatched(task.pk)
         if is_mock:
-            upstream,events,files=asyncio.run(run_mock(task))
+            upstream,events,files=asyncio.run(run_mock(task,attachments))
         else:
             ref=CredentialRef.objects.get(account=task.account,status="active")
             if ref.expires_at and ref.expires_at<=timezone.now():
@@ -61,6 +68,8 @@ def execute_one():
         Task.objects.filter(pk=task.pk).update(provider_ref=upstream.id)
         text=[]
         for event in events:
+            if event.kind=="attachments":
+                append_event(task.pk,"attachments",{"count":len(attachments)},str(event.seq))
             if event.kind in ("delta","assistant_message") and event.text:
                 append_event(task.pk,"delta",{"text":event.text},str(event.seq));text.append(event.text)
         if files:

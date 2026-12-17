@@ -7,7 +7,7 @@ def build_schema():
     paths={}
     session=[{"Session":[]}]
     both=[{"Session":[]},{"Bearer":[]}]
-    taskbody={"type":"object","required":["prompt"],"properties":{"account_id":{"type":"string","format":"uuid"},"conversation_id":{"type":"string","format":"uuid"},"prompt":{"type":"string","maxLength":20000},"output_types":{"type":"array","items":{"type":"string","enum":["text","audio","image","file"]}},"model":{"type":"string"}}}
+    taskbody={"type":"object","required":["prompt"],"properties":{"account_id":{"type":"string","format":"uuid"},"conversation_id":{"type":"string","format":"uuid"},"prompt":{"type":"string","maxLength":20000},"output_types":{"type":"array","items":{"type":"string","enum":["text","audio","image","file"]}},"model":{"type":"string"},"attachment_ids":{"type":"array","maxItems":5,"uniqueItems":True,"items":{"type":"string","format":"uuid"}}}}
     def add(path,method,summary,security=None,body=None,success="200",idempotent=False):
         params=[{"name":part.split("}")[0],"in":"path","required":True,"schema":{"type":"string","format":"uuid"}} for part in path.split("{")[1:]]
         if idempotent:params.append({"name":"Idempotency-Key","in":"header","required":True,"schema":{"type":"string","maxLength":100}})
@@ -40,6 +40,7 @@ def build_schema():
     add("/artifacts/{artifact_id}/download/","get","Download authorized file",both)
     add("/artifacts/{artifact_id}/delete/","post","Logically delete artifact",both)
     add("/uploads/","post","Quarantine file",both,success="201")
+    add("/uploads/{artifact_id}/","get","Check input scan status",both)
     paths["/uploads/"]["post"]["requestBody"]={"required":True,"content":{"multipart/form-data":{"schema":{"type":"object","required":["task_id","file"],"properties":{"task_id":{"type":"string","format":"uuid"},"file":{"type":"string","format":"binary"}}}}}}
     add("/dashboard/","get","User dashboard")
     add("/admin/users/","get","Admin user list")

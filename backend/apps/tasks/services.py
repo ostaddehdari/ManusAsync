@@ -2,7 +2,7 @@ import hashlib,json
 from datetime import timedelta
 from django.db import transaction,connection
 from django.utils import timezone
-from apps.core.models import Task,ProviderAccount,Workspace
+from apps.core.models import Task,ProviderAccount,Workspace,TaskAttachment
 from apps.quota.services import enforce
 from apps.events.services import append_event
 
@@ -11,7 +11,7 @@ _TRANSITIONS={"queued":{"running","cancelled"},"running":{"succeeded","failed","
 class Conflict(ValueError):pass
 
 @transaction.atomic
-def submit(conversation,actor,key,prompt,output_types,model,idempotency):
+def submit(conversation,actor,key,prompt,output_types,model,idempotency,attachment_ids=None):
     if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>20000:raise ValueError("Invalid prompt")
     if not isinstance(output_types,list) or not output_types or any(x not in ("text","audio","image","file") for x in output_types):raise ValueError("Invalid output")
     if not isinstance(idempotency,str) or not idempotency.strip() or len(idempotency)>100:raise ValueError("Idempotency required")
@@ -19,7 +19,13 @@ def submit(conversation,actor,key,prompt,output_types,model,idempotency):
     account=ProviderAccount.objects.select_for_update().get(pk=conversation.account_id)
     if account.state!="active" or account.workspace_id!=conversation.workspace_id:raise ValueError("Invalid account")
     if key is not None and key.account_id!=account.id:raise ValueError("Key mismatch")
-    fingerprint=hashlib.sha256(json.dumps({"conversation":str(conversation.pk),"prompt":prompt,"output_types":output_types,"model":model},sort_keys=True).encode()).hexdigest()
+    from apps.artifacts.attachments import normalize_ids,available
+    ids=normalize_ids([] if attachment_ids is None else attachment_ids)
+    if ids and account.provider!="mock":raise ValueError("Live attachments unsupported")
+    payload={"conversation":str(conversation.pk),"prompt":prompt,"output_types":output_types,"model":model}
+    # Keep old idempotency fingerprints compatible for requests without attachments.
+    if ids:payload["attachment_ids"]=ids
+    fingerprint=hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
     filt={"account":account,"idempotency_key":idempotency,"key":key}
     if key is None:filt["requester"]=actor
     old=Task.objects.filter(**filt).first()
@@ -30,8 +36,13 @@ def submit(conversation,actor,key,prompt,output_types,model,idempotency):
     if account.provider=="mock" and not declared:declared=["text","audio","image","file"]
     if not set(output_types)<=set(declared):raise ValueError("Unsupported output")
     if account.provider=="mock" and model not in (None,"","mock"):raise ValueError("Unsupported model")
+    attachments=available(conversation,actor,key,ids) if ids else []
     enforce(account,key)
     task=Task.objects.create(conversation=conversation,account=account,key=key,requester=actor,prompt=prompt,output_types=output_types,model=model or "",idempotency_key=idempotency,fingerprint=fingerprint)
+    if attachments:
+        from apps.artifacts.services import bytes_limit
+        if sum(a.bytes for a in attachments)>bytes_limit(task):raise ValueError("Attachment quota")
+        TaskAttachment.objects.bulk_create([TaskAttachment(task=task,artifact=a) for a in attachments])
     append_event(task.pk,"status",{"state":"queued"})
     return task,True
 

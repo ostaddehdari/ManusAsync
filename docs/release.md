@@ -6,3 +6,11 @@ Release checklist: pin tested source commit and image digests; confirm isolated 
 Synthetic staging mode is not real-provider acceptance. A rehearsal on an
 ephemeral CI runner can demonstrate Docker build and local subpath smoke, but
 does not prove the designated remote host, public TLS or non-disruption gate.
+
+Migration 0003 is additive: the artifact origin column has a database-level
+default for previous code, and the new attachment link table is separate.
+Before any rollback, stop accepting jobs and drain or explicitly cancel
+queued attachment-dependent tasks; previous code cannot interpret the
+new links. Preserve the database and file volume. The CI rehearsal uses
+the previous pinned images with migration 0003 retained, not a destructive
+migration reversal.
