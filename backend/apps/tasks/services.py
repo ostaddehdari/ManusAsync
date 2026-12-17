@@ -1,0 +1,73 @@
+import hashlib,json
+from datetime import timedelta
+from django.db import transaction,connection
+from django.utils import timezone
+from apps.core.models import Task,ProviderAccount
+from apps.events.services import append_event
+
+TERMINAL={"succeeded","failed","cancelled","unknown"}
+_TRANSITIONS={"queued":{"running","cancelled"},"running":{"succeeded","failed","needs_input","unknown","cancel_requested"},"needs_input":{"queued","cancelled"},"cancel_requested":{"cancelled","unknown","failed"}}
+class Conflict(ValueError):pass
+
+@transaction.atomic
+def submit(conversation,actor,key,prompt,output_types,model,idempotency):
+    if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>20000:raise ValueError("Invalid prompt")
+    if not isinstance(output_types,list) or not output_types or any(x not in ("text","audio","image","file") for x in output_types):raise ValueError("Invalid output")
+    if not isinstance(idempotency,str) or not idempotency.strip() or len(idempotency)>100:raise ValueError("Idempotency required")
+    account=ProviderAccount.objects.select_for_update().get(pk=conversation.account_id)
+    if account.state!="active" or account.workspace_id!=conversation.workspace_id:raise ValueError("Invalid account")
+    if key is not None and key.account_id!=account.id:raise ValueError("Key mismatch")
+    fingerprint=hashlib.sha256(json.dumps({"conversation":str(conversation.pk),"prompt":prompt,"output_types":output_types,"model":model},sort_keys=True).encode()).hexdigest()
+    filt={"account":account,"idempotency_key":idempotency,"key":key}
+    if key is None:filt["requester"]=actor
+    old=Task.objects.filter(**filt).first()
+    if old:
+        if old.fingerprint!=fingerprint:raise Conflict("Idempotency conflict")
+        return old,False
+    task=Task.objects.create(conversation=conversation,account=account,key=key,requester=actor,prompt=prompt,output_types=output_types,model=model or "",idempotency_key=idempotency,fingerprint=fingerprint)
+    append_event(task.pk,"status",{"state":"queued"})
+    return task,True
+
+@transaction.atomic
+def claim(lease_seconds=60):
+    q=Task.objects.filter(state="queued",account__state="active").order_by("created_at")
+    q=q.select_for_update(skip_locked=True) if connection.features.has_select_for_update_skip_locked else q.select_for_update()
+    task=q.first()
+    if task is None:return None
+    task.state="running";task.attempts+=1;task.started_at=timezone.now();task.lease_until=timezone.now()+timedelta(seconds=lease_seconds)
+    task.save(update_fields=["state","attempts","started_at","lease_until"])
+    append_event(task.pk,"status",{"state":"running"})
+    return task
+
+@transaction.atomic
+def mark_dispatched(task_id):
+    task=Task.objects.select_for_update().get(pk=task_id)
+    if task.state!="running" or task.dispatch_started_at:raise Conflict("Unsafe repeated dispatch")
+    task.dispatch_started_at=timezone.now();task.save(update_fields=["dispatch_started_at"])
+    return task
+
+@transaction.atomic
+def transition(task_id,new_state,error_code=""):
+    task=Task.objects.select_for_update().get(pk=task_id)
+    if new_state not in _TRANSITIONS.get(task.state,set()):raise Conflict("Invalid transition")
+    task.state=new_state;task.error_code=error_code
+    if new_state in TERMINAL:task.finished_at=timezone.now();task.lease_until=None
+    task.save(update_fields=["state","error_code","finished_at","lease_until"])
+    if error_code:append_event(task.pk,"error",{"code":error_code})
+    append_event(task.pk,"done" if new_state in TERMINAL else "status",{"state":new_state})
+    return task
+
+@transaction.atomic
+def recover_expired(max_attempts=3):
+    q=Task.objects.select_for_update().filter(state="running",lease_until__lt=timezone.now())
+    changed=0
+    for task in q:
+        if task.dispatch_started_at:
+            transition(task.pk,"unknown","AMBIGUOUS_DISPATCH")
+        elif task.attempts>=max_attempts:
+            transition(task.pk,"failed","RETRY_LIMIT")
+        else:
+            task.state="queued";task.lease_until=None;task.save(update_fields=["state","lease_until"])
+            append_event(task.pk,"status",{"state":"queued"})
+        changed+=1
+    return changed
