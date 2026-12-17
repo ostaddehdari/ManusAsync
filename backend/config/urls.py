@@ -16,3 +16,10 @@ urlpatterns += [
     path("api/v1/workspaces/", workspaces.list_workspaces),
     path("api/v1/workspaces/<uuid:workspace_id>/", workspaces.workspace_detail),
 ]
+from apps.accounts import views as accounts
+urlpatterns += [
+    path("api/v1/accounts/", accounts.collection),
+    path("api/v1/accounts/<uuid:account_id>/connect/", accounts.connect),
+    path("api/v1/accounts/<uuid:account_id>/check/", accounts.check),
+    path("api/v1/accounts/<uuid:account_id>/disconnect/", accounts.disconnect),
+]
