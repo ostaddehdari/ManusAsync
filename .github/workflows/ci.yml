@@ -168,9 +168,15 @@ jobs:
           echo 'Actual ClamAV CLI released clean fixture and rejected inert signature fixture' 
 
           # Actual local daemon using the same harmless signature DB; no operational freshness claim.
+          # Ubuntu confinement permits the service's standard runtime/data directories;
+          # create isolated owned subdirectories in this disposable hosted runner only.
+          socket_dir=/run/clamav/manusasync-ci
+          sig_dir=/var/lib/clamav/manusasync-ci
+          sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" "$socket_dir" "$sig_dir"
+          cp "$root/fixture.ndb" "$sig_dir/fixture.ndb"
           cat > "$root/clamd.conf" <<EOF
-          LocalSocket $root/clamd.sock
-          DatabaseDirectory $root
+          LocalSocket $socket_dir/clamd.sock
+          DatabaseDirectory $sig_dir
           Foreground yes
           StreamMaxLength 10M
           EOF
@@ -178,11 +184,11 @@ jobs:
           daemon=$!
           trap 'kill "$daemon" 2>/dev/null || true; wait "$daemon" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
-            test -S "$root/clamd.sock" && break
+            test -S "$socket_dir/clamd.sock" && break
             kill -0 "$daemon" || { tail -20 "$root/clamd.log"; exit 1; }
             sleep 1
           done
-          test -S "$root/clamd.sock"
-          MANUS_TESTING=1 MANUS_CLAMD_INTEGRATION=1 MANUS_CLAMD_SOCKET="$root/clamd.sock" python manage.py test tests.test_clamd_real --verbosity 2
-          MANUS_TESTING=1 MANUS_CLAMD_SOCKET="$root/clamd.sock" python manage.py probe_scanner --fixture-signature
+          test -S "$socket_dir/clamd.sock"
+          MANUS_TESTING=1 MANUS_CLAMD_INTEGRATION=1 MANUS_CLAMD_SOCKET="$socket_dir/clamd.sock" python manage.py test tests.test_clamd_real --verbosity 2
+          MANUS_TESTING=1 MANUS_CLAMD_SOCKET="$socket_dir/clamd.sock" python manage.py probe_scanner --fixture-signature
           echo 'Actual local ClamAV daemon quarantine and synthetic probe passed'
