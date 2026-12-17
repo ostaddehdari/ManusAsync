@@ -55,3 +55,5 @@ from apps.api import schema
 urlpatterns += [path("api/schema/",schema.schema),path("api/docs/",schema.docs)]
 from apps.webhooks import views as webhooks
 urlpatterns += [path("api/v1/webhooks/",webhooks.collection)]
+from apps.dashboard.views import overview
+urlpatterns += [path("api/v1/dashboard/",overview)]

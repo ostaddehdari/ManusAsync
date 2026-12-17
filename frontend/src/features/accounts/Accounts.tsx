@@ -3,10 +3,10 @@ import type {FormEvent} from 'react'
 import {api} from '../../lib/api'
 import Keys from '../keys/Keys'
 import Chat from '../chat/Chat'
-export type Account={id:string,label:string,provider:string,state:string}
+export type Account={id:string,label:string,provider:string,state:string,workspace_id:string}
 export default function Accounts({workspace}:{workspace:string}){
  const [items,setItems]=useState<Account[]>([]),[label,setLabel]=useState(''),[provider,setProvider]=useState('manus'),[error,setError]=useState('')
- async function refresh(){try{const r=await api<{results:Account[]}>('accounts/');setItems(r.results)}catch(e){setError((e as Error).message)}}
+ async function refresh(){try{const r=await api<{results:Account[]}>('accounts/');setItems(r.results.filter(a=>a.workspace_id===workspace))}catch(e){setError((e as Error).message)}}
  useEffect(()=>{void refresh()},[workspace])
  async function create(e:FormEvent){e.preventDefault();try{await api('accounts/',{method:'POST',body:JSON.stringify({workspace_id:workspace,label,provider})});setLabel('');await refresh()}catch(e){setError((e as Error).message)}}
  async function action(a:Account,op:string,key?:string){try{await api('accounts/'+a.id+'/'+op+'/',{method:'POST',body:JSON.stringify(key?{api_key:key}:{})});await refresh()}catch(e){setError((e as Error).message)}}
