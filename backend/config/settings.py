@@ -67,3 +67,5 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 SPECTACULAR_SETTINGS = {"TITLE": "ManusAsync API", "VERSION": "0.1.0"}
+
+AUTH_USER_MODEL = "core.User"
