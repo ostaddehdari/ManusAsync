@@ -71,3 +71,5 @@ SPECTACULAR_SETTINGS = {"TITLE": "ManusAsync API", "VERSION": "0.1.0"}
 AUTH_USER_MODEL = "core.User"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 11 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
+MIDDLEWARE.insert(0,"apps.api.errors.CorrelationMiddleware")
+CSRF_FAILURE_VIEW = "apps.api.errors.csrf_failure"

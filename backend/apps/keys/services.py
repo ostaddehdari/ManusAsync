@@ -26,7 +26,7 @@ def authenticate_key(raw,scope):
     key=ApiKey.objects.select_related("account","account__workspace","created_by").filter(prefix=prefix,status="active",account__state="active",created_by__is_active=True,account__workspace__status="active").first()
     if key is None or not hmac.compare_digest(bytes(key.digest),hashlib.sha256(raw.encode()).digest()):return None
     if key.expires_at and key.expires_at<=timezone.now():return None
-    if scope not in key.scopes:return None
+    if scope is not None and scope not in key.scopes:return None
     if not Membership.objects.filter(workspace=key.account.workspace,user=key.created_by,status="active").exists():return None
     ApiKey.objects.filter(pk=key.pk).update(last_used_at=timezone.now())
     return key

@@ -46,3 +46,10 @@ urlpatterns += [
     path("api/v1/artifacts/<uuid:artifact_id>/delete/", artifacts.delete),
     path("api/v1/uploads/", artifacts.upload),
 ]
+handler400 = "apps.api.errors.bad_request"
+handler403 = "apps.api.errors.forbidden"
+handler404 = "apps.api.errors.not_found"
+handler500 = "apps.api.errors.server_error"
+urlpatterns += [path("api/v1/tasks/<uuid:task_id>/messages/", tasks.followup)]
+from apps.api import schema
+urlpatterns += [path("api/schema/",schema.schema),path("api/docs/",schema.docs)]

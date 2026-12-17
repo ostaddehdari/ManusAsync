@@ -1,4 +1,5 @@
 from django.http import Http404
+from django.core.exceptions import PermissionDenied
 from apps.core.models import Task,Conversation
 from apps.accounts.services import accounts_for
 from apps.keys.services import authenticate_key
@@ -7,7 +8,8 @@ def principal(request,scope):
     header=request.headers.get("Authorization","")
     if header:
         if not header.startswith("Bearer "):return None,None
-        key=authenticate_key(header[7:],scope)
+        key=authenticate_key(header[7:],None)
+        if key and scope not in key.scopes:raise PermissionDenied
         return (key.created_by,key) if key else (None,None)
     if request.user.is_authenticated and request.user.is_active:return request.user,None
     return None,None
