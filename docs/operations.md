@@ -7,3 +7,6 @@
 - Re-run benchmark only in dedicated local disposable PostgreSQL database named manusasync_benchmark. Do not benchmark live provider or production database.
 
 - Run the read-only `python manage.py manus_status` command in the authorized operator environment for aggregate queue state/age, expired leases, artifact counts/bytes/free disk and webhook delivery counts. It does not send network traffic or report prompts, IDs or credentials. Alerts and dashboards must be connected on the destination separately.
+
+- `retention_report` provides only aggregate counts at the proposed per-class thresholds. It does not delete or modify anything, and "old" is not "eligible for deletion".
+- `purge_artifacts --days 90 --limit 100` reports eligible count, batch size/bytes and a candidate hash. Apply requires explicit policy/restore gates plus matching --expected-plan and identical days/limit, never from the maintenance loop. It conservatively holds artifacts linked to unresolved tasks. An interrupted apply requires inspection and a fresh plan. Filesystem and DB operations are not one atomic resource transaction; backups and restore verification remain essential.

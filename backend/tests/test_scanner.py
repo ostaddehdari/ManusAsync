@@ -46,3 +46,18 @@ class ScannerProtocolTests(SimpleTestCase):
         with patch("apps.core.management.commands.runartifactmaintenance.call_command",side_effect=[CommandError("fixture"),None]) as command:
             with self.assertRaises(CommandError):call_command("runartifactmaintenance",once=True,stdout=StringIO(),stderr=StringIO())
             self.assertEqual(command.call_count,2)
+
+    def test_probe_clean_and_fixture_detection_fail_closed(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from io import StringIO
+        for verdicts, success in [(["clean","infected"],True),(["unavailable"],False),(["clean","clean"],False)]:
+            with patch("apps.core.management.commands.probe_scanner.configured_scan",side_effect=verdicts):
+                out=StringIO()
+                if success:
+                    call_command("probe_scanner",fixture_signature=True,stdout=out)
+                    self.assertIn("fixture_detection=pass",out.getvalue())
+                    self.assertIn("freshness=not_verified",out.getvalue())
+                else:
+                    with self.assertRaises(CommandError):
+                        call_command("probe_scanner",fixture_signature=True,stdout=out)

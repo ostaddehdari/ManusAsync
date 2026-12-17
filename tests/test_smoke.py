@@ -28,6 +28,23 @@ class SmokeTest(unittest.IsolatedAsyncioTestCase):
                     fake.submit.assert_awaited_once()
                     request=fake.submit.await_args.args[0]
                     self.assertIn("MANUSASYNC-0123456789ab",request.prompt)
+    async def test_read_only_mode_never_submits(self):
+        provider=Mock(check=AsyncMock(return_value=True),submit=AsyncMock())
+        out=io.StringIO()
+        with patch.dict("os.environ",{},clear=True),patch("manusasync.smoke.ManusProvider",return_value=provider),redirect_stdout(out):
+            result=await smoke.smoke(argparse.Namespace(prompt_key=False,live=False,check_only=True,timeout=30))
+        self.assertEqual(result,0)
+        provider.check.assert_awaited_once()
+        provider.submit.assert_not_awaited()
+        self.assertIn("capabilities not verified",out.getvalue())
+
+    async def test_read_only_error_never_submits(self):
+        provider=Mock(check=AsyncMock(side_effect=ProviderError("HTTP_401","fixture")),submit=AsyncMock())
+        with patch.dict("os.environ",{},clear=True),patch("manusasync.smoke.ManusProvider",return_value=provider):
+            with self.assertRaises(ProviderError):
+                await smoke.smoke(argparse.Namespace(prompt_key=False,live=False,check_only=True,timeout=30))
+        provider.submit.assert_not_awaited()
+
     async def test_failed_status_never_resubmits(self):
         p=Mock(check=AsyncMock(return_value=True),submit=AsyncMock(return_value=Task("fixture","fixture",TaskStatus.QUEUED)),get_task=AsyncMock(return_value=Task("fixture","fixture",TaskStatus.NEEDS_INPUT)))
         with patch.dict("os.environ",{},clear=True),patch("manusasync.smoke.ManusProvider",return_value=p),redirect_stdout(io.StringIO()):

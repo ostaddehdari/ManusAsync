@@ -59,13 +59,15 @@ jobs:
           envfile="$RUNNER_TEMP/manus-ci.env"
           backup="$RUNNER_TEMP/manus-ci.dump"
           prior="$RUNNER_TEMP/manus-prior"
+          files_backup="$RUNNER_TEMP/manus-ci-files.tar"
+          restore_volume="manusasync-ci-files-restore"
           {
             printf 'DJANGO_SECRET_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)"
             printf '%s\n' 'DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1' 'DJANGO_CSRF_TRUSTED_ORIGINS=https://localhost' 'MANUS_PUBLIC_BASE_URL=https://localhost/ManusAsync/' 'MANUS_STAGING_PORT=18080'
           } > "$envfile"
           dc=(docker compose --env-file "$envfile" --project-name manusasync-ci)
-          trap '"${dc[@]}" down --volumes --remove-orphans >/dev/null; rm -f "$envfile" "$backup"' EXIT
+          trap '"${dc[@]}" down --volumes --remove-orphans >/dev/null; docker volume rm "$restore_volume" >/dev/null 2>&1 || true; rm -f "$envfile" "$backup" "$files_backup"' EXIT
           # No Compose auto-generated build tags and no second worktree context ambiguity.
           mkdir "$prior"
           # Archive only tracked source; restore canonical source readability despite secret-file umask.
@@ -91,7 +93,7 @@ jobs:
           }
           smoke() {
             curl --retry 10 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:18080/ManusAsync/api/ready/
-            curl -fsS http://127.0.0.1:18080/ManusAsync/ >/dev/null
+            python deploy/staging_probe.py http://127.0.0.1:18080/ManusAsync/
           }
           check_images() {
             local label="$1"
@@ -109,6 +111,7 @@ jobs:
           }
           select_images candidate
           "${cmd[@]}" config --quiet
+          "${cmd[@]}" --profile artifact-maintenance config --quiet
           "${cmd[@]}" up -d --wait db
           "${cmd[@]}" run --rm --no-deps backend python manage.py migrate --noinput
           start_apps
@@ -117,9 +120,18 @@ jobs:
           verify='from apps.core.models import Artifact; from apps.artifacts.services import artifact_path; a=Artifact.objects.get(filename="marker.txt"); assert artifact_path(a).read_bytes()==b"synthetic rollback marker"; assert a.task.state=="succeeded"; print("Synthetic task and artifact preserved")'
           "${cmd[@]}" exec -T backend python manage.py shell -c "$seed"
           "${cmd[@]}" exec -T db pg_dump -U manusasync -Fc manusasync > "$backup"
+          "${cmd[@]}" exec -T backend tar -C /app/private-artifacts -cf - . > "$files_backup"
+          test -s "$files_backup"
+          sha256sum "$backup" "$files_backup" >/dev/null
           "${cmd[@]}" exec -T db createdb -U manusasync ci_restore
           "${cmd[@]}" exec -T db pg_restore -U manusasync -d ci_restore < "$backup"
           "${cmd[@]}" exec -T db psql -U manusasync -d ci_restore -Atc 'select count(*) from core_artifact' | grep -x 1
+          # Restore private files into a separate disposable volume, then verify against restored DB metadata.
+          docker volume create "$restore_volume" >/dev/null
+          docker run --rm --network none --user 0 --entrypoint tar -i -v "$restore_volume:/restore" manusasync-ci-candidate-backend:rehearsal -xf - -C /restore < "$files_backup"
+          restored_key=$("${cmd[@]}" exec -T db psql -U manusasync -d ci_restore -Atc 'select storage_key from core_artifact')
+          restored_sha=$("${cmd[@]}" exec -T db psql -U manusasync -d ci_restore -Atc 'select sha256 from core_artifact')
+          docker run --rm --network none --user 0 -v "$restore_volume:/restore:ro" --entrypoint python manusasync-ci-candidate-backend:rehearsal -c 'import pathlib,hashlib,sys; p=pathlib.Path("/restore")/sys.argv[1]; assert p.read_bytes()==b"synthetic rollback marker"; assert hashlib.sha256(p.read_bytes()).hexdigest()==sys.argv[2]; print("Separate file-volume restore verified against restored database")' "$restored_key" "$restored_sha"
           "${cmd[@]}" stop backend worker web
           select_images prior
           start_apps
@@ -146,10 +158,31 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clamav
+          sudo apt-get install -y --no-install-recommends clamav clamav-daemon
           root=$(mktemp -d "$RUNNER_TEMP/manus-signatures.XXXXXX")
           python -c 'print("ManusAsync.Inert.CI:0:*:"+b"MANUSASYNC_INERT_TEST_MARKER_2026".hex())' > "$root/fixture.ndb"
           # No daemon, socket, freshclam or cloud upload is needed for this integration test.
           cd backend
           MANUS_TESTING=1 MANUS_CLAMD_INTEGRATION=1 MANUS_CLAMSCAN_PATH="$(command -v clamscan)" MANUS_CLAMSCAN_DATABASE="$root/fixture.ndb" python manage.py test tests.test_clamd_real --verbosity 2
-          echo 'Actual ClamAV CLI released clean fixture and rejected inert signature fixture'
+          MANUS_TESTING=1 MANUS_CLAMSCAN_PATH="$(command -v clamscan)" MANUS_CLAMSCAN_DATABASE="$root/fixture.ndb" python manage.py probe_scanner --fixture-signature
+          echo 'Actual ClamAV CLI released clean fixture and rejected inert signature fixture' 
+
+          # Actual local daemon using the same harmless signature DB; no operational freshness claim.
+          cat > "$root/clamd.conf" <<EOF
+          LocalSocket $root/clamd.sock
+          DatabaseDirectory $root
+          Foreground yes
+          StreamMaxLength 10M
+          EOF
+          clamd --config-file="$root/clamd.conf" > "$root/clamd.log" 2>&1 &
+          daemon=$!
+          trap 'kill "$daemon" 2>/dev/null || true; wait "$daemon" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            test -S "$root/clamd.sock" && break
+            kill -0 "$daemon" || { tail -20 "$root/clamd.log"; exit 1; }
+            sleep 1
+          done
+          test -S "$root/clamd.sock"
+          MANUS_TESTING=1 MANUS_CLAMD_INTEGRATION=1 MANUS_CLAMD_SOCKET="$root/clamd.sock" python manage.py test tests.test_clamd_real --verbosity 2
+          MANUS_TESTING=1 MANUS_CLAMD_SOCKET="$root/clamd.sock" python manage.py probe_scanner --fixture-signature
+          echo 'Actual local ClamAV daemon quarantine and synthetic probe passed'

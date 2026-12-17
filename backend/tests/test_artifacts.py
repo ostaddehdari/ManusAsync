@@ -111,18 +111,75 @@ class ArtifactTests(TestCase):
     def test_retention_dry_run_and_apply_only_deleted(self):
         from datetime import timedelta
         from django.core.management import call_command
+        from django.core.management.base import CommandError
         from django.utils import timezone
         from io import StringIO
-        from apps.artifacts.services import save_artifact,artifact_path
+        from apps.artifacts.services import save_artifact,artifact_path,delete_artifact
+        from apps.core.models import TaskAttachment,Task
         t,_=submit(self.c,self.u,None,"anchor3",["text"],"","anchor3")
         old=save_artifact(t,"old.txt","text/plain",b"synthetic old")
         keep=save_artifact(t,"keep.txt","text/plain",b"synthetic keep")
-        Artifact.objects.filter(pk=old.pk).update(status="deleted",deleted_at=timezone.now()-timedelta(days=91))
-        call_command("purge_artifacts",days=90,stdout=StringIO())
+        held=save_artifact(t,"held.txt","text/plain",b"held")
+        other,_=submit(self.c,self.u,None,"other",["text"],"","held")
+        TaskAttachment.objects.create(task=other,artifact=held)
+        Task.objects.filter(pk=t.pk).update(state="succeeded")
+        past=timezone.now()-timedelta(days=91)
+        Artifact.objects.filter(pk__in=[old.pk,held.pk]).update(status="deleted",deleted_at=past)
+        out=StringIO()
+        call_command("purge_artifacts",days=90,stdout=out)
+        plan=out.getvalue().split("plan=")[1].strip()
+        self.assertIn("eligible=1; batch=1",out.getvalue())
+        self.assertNotIn(str(old.pk),out.getvalue())
         self.assertTrue(artifact_path(old).exists())
-        call_command("purge_artifacts",days=90,apply=True,stdout=StringIO())
-        self.assertFalse(artifact_path(old).exists());self.assertTrue(artifact_path(keep).exists())
+        with self.assertRaises(CommandError):
+            call_command("purge_artifacts",days=90,apply=True,expected_plan=plan,stdout=StringIO())
+        with patch.dict("os.environ",{"MANUS_RETENTION_APPLY":"1","MANUS_RETENTION_RESTORE_VERIFIED":"1"}):
+            with self.assertRaises(CommandError):
+                call_command("purge_artifacts",days=90,apply=True,expected_plan="wrong",stdout=StringIO())
+            with self.assertRaises(CommandError):
+                call_command("purge_artifacts",days=90,limit=1,apply=True,expected_plan=plan,stdout=StringIO())
+            self.assertTrue(artifact_path(old).exists())
+            call_command("purge_artifacts",days=90,apply=True,expected_plan=plan,stdout=StringIO())
+        self.assertFalse(artifact_path(old).exists())
+        self.assertTrue(artifact_path(keep).exists());self.assertTrue(artifact_path(held).exists())
         old.refresh_from_db();self.assertEqual(old.status,"purged")
+        delete_artifact(old)
+        old.refresh_from_db();self.assertEqual(old.status,"purged")
+
+    def test_retention_rejects_unsafe_storage_and_reports_only(self):
+        import json
+        from datetime import timedelta
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from django.utils import timezone
+        from io import StringIO
+        from apps.artifacts.services import save_artifact,artifact_path
+        from apps.core.models import Task,Message
+        t,_=submit(self.c,self.u,None,"private retention fixture",["text"],"","retention")
+        a=save_artifact(t,"file.txt","text/plain",b"retention fixture")
+        actual=artifact_path(a)
+        old=timezone.now()-timedelta(days=400)
+        Task.objects.filter(pk=t.pk).update(state="failed",created_at=old)
+        Artifact.objects.filter(pk=a.pk).update(status="deleted",deleted_at=old,created_at=old)
+        Message.objects.filter(conversation=self.c).update(created_at=old)
+        out=StringIO()
+        call_command("retention_report",stdout=out)
+        data=json.loads(out.getvalue())
+        self.assertEqual(data["mode"],"report_only")
+        self.assertEqual(data["old_records"]["tasks"],1)
+        self.assertEqual(data["artifact_purge"]["eligible"],1)
+        self.assertFalse(data["artifact_purge"]["apply_enabled"])
+        self.assertNotIn("private retention fixture",out.getvalue())
+        self.assertTrue(actual.exists())
+        Artifact.objects.filter(pk=a.pk).update(storage_key="../invalid")
+        out=StringIO()
+        call_command("purge_artifacts",stdout=out)
+        plan=out.getvalue().split("plan=")[1].strip()
+        with patch.dict("os.environ",{"MANUS_RETENTION_APPLY":"1","MANUS_RETENTION_RESTORE_VERIFIED":"1"}):
+            with self.assertRaises(CommandError):
+                call_command("purge_artifacts",apply=True,expected_plan=plan,stdout=StringIO())
+        self.assertTrue(actual.exists())
+        a.refresh_from_db();self.assertEqual(a.status,"deleted")
 
     def test_bearer_attachment_scope_and_account_rejection(self):
         from apps.artifacts.services import save_artifact

@@ -52,6 +52,23 @@ services:
     depends_on:
       backend: {condition: service_healthy}
     restart: unless-stopped
+  artifact-maintenance:
+    profiles: ["artifact-maintenance"]
+    build: {context: ".", dockerfile: "deploy/backend.Dockerfile"}
+    command: ["python","manage.py","runartifactmaintenance","--interval","60","--limit","20"]
+    environment:
+      <<: *app-env
+      MANUS_CLAMD_SOCKET: /run/manus-clamd.sock
+    volumes:
+      - artifacts:/app/private-artifacts
+      - type: bind
+        source: ${MANUS_CLAMD_HOST_SOCKET:-/run/clamav/clamd.ctl}
+        target: /run/manus-clamd.sock
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      backend: {condition: service_healthy}
+    restart: unless-stopped
   web:
     build: {context: ".", dockerfile: "deploy/frontend.Dockerfile"}
     ports:

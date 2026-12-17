@@ -66,4 +66,4 @@ def artifact_path(a):
     return storage_root()/a.storage_key
 
 def delete_artifact(a):
-    Artifact.objects.filter(pk=a.pk).update(status="deleted",deleted_at=timezone.now())
+    Artifact.objects.filter(pk=a.pk,status__in=("active","quarantined","rejected")).update(status="deleted",deleted_at=timezone.now())

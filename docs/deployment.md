@@ -15,3 +15,9 @@ DEBUG or TESTING so synthetic accounts can execute using production cookie setti
 This setting is incompatible with MANUS_LIVE_ENABLED=1 and is never intended for
 production. Quarantine scanning requires the separate operator-managed socket or CLI engine
 described in artifact-scanning.md.
+
+The optional artifact-maintenance profile is off by default; follow artifact-scanning.md and stop it
+before snapshots or rollback. Source `deploy/staging_probe.py` checks the exact scoped route,
+SPA asset/deep-link, JSON service identity and anonymous API access (no login or upstream calls).
+Run it first at loopback, then at the explicitly authorized HTTPS endpoint. CI also verifies an artifact
+tar restore in a separate disposable volume against the restored DB hash alongside image rollback.

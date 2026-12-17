@@ -13,8 +13,11 @@ async def smoke(args):
     key = os.environ.get("MANUS_API_KEY")
     if not key and args.prompt_key and sys.stdin.isatty():
         key = getpass.getpass("Manus API key (hidden): ")
-    provider = ManusProvider(enabled=args.live, key=key)
+    provider = ManusProvider(enabled=args.live or getattr(args, "check_only", False), key=key)
     await provider.check()
+    if getattr(args, "check_only", False):
+        print("PASS: authorized read-only task listing; no task created; capabilities not verified")
+        return 0
     nonce = uuid.uuid4().hex[:12]
     task = await provider.submit(TaskRequest(
         prompt=f"Reply only with MANUSASYNC-{nonce}. Do not use tools or external services.",
@@ -38,11 +41,13 @@ async def smoke(args):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--live", action="store_true")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--live", action="store_true", help="Explicit opt-in to ONE potentially billable task")
+    mode.add_argument("--check-only", action="store_true", help="Authorized read-only API check; never submits a task")
     p.add_argument("--prompt-key", action="store_true")
     p.add_argument("--timeout", type=int, default=180, choices=range(15, 601), metavar="15..600")
     args = p.parse_args()
-    if not args.live:
+    if not (args.live or args.check_only):
         print("BLOCKED: live test disabled; no network calls.")
         return 2
     try:

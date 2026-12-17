@@ -11,7 +11,7 @@ The scanner is not bundled or enabled by default; test the installed signature
 database, clean and standard anti-malware test fixtures before scheduling.
 A task owner can logically delete quarantined/rejected uploads; physical deletion
 of logically deleted artifacts is separately controlled by the existing
-`purge_artifacts --days 90` dry-run command and explicit `--apply`.
+`purge_artifacts --days 90` dry-run command and reviewed batch plan; apply requires the two operator gates and matching --expected-plan.
 No automatic physical deletion is enabled. Upload forwarding to an upstream task
 and live media/follow-up are not supported until separately verified.
 
@@ -43,3 +43,23 @@ scanner socket configuration is enabled by default.
 Optional scheduling: run `python manage.py runartifactmaintenance --interval 60 --limit 20 --days 90` as a separate supervised process with the same environment and artifact volume. It scans in bounded batches and reports retention eligibility only (no automatic physical purge). `--once` is a one-pass operational check. Configure and verify a real maintained signature database on the deployment host. CI uses an inert custom signature only to prove scanner integration, not real-world detection coverage.
 
 Private preview is available only for active output PNG/JPEG and WAV/MP3, through the same owner/key authorization as downloads; inputs and PDF/text are not rendered inline. No-store, nosniff and restrictive response CSP are applied. UI logical deletion cuts subsequent preview/download access; the physical file is preserved until approved retention. For larger media, seek/range delivery and upstream acceptance remain separate from this synthetic preview.
+
+## Optional isolated maintenance container
+Normal compose startup does not enable the scanner profile. On an authorized destination, configure
+a maintained clamd service with a private UNIX socket; grant UID/GID 10001 only the access needed.
+Set MANUS_CLAMD_HOST_SOCKET in the protected env file to the specific existing clamd socket
+(default /run/clamav/clamd.ctl); never point it at a Docker or other system socket.
+The profile mounts only that socket (read-only bind, no auto-create), shares the private artifact volume,
+and performs bounded scans/reporting, never physical purge. Check clamd limits cover the application's
+10 MiB input, encrypted/unsupported archive/PDF policy, signature age, updater and local service permissions.
+Recreate the maintenance container after host daemon socket replacement. No public scanner port.
+Use the existing project-specific compose invocation with:
+```sh
+docker compose --profile artifact-maintenance run --rm --no-deps artifact-maintenance python manage.py probe_scanner
+docker compose --profile artifact-maintenance up -d artifact-maintenance
+```
+Use the externally protected --env-file and correct --project-name as documented; build the maintenance
+image from the pinned checked-out release first. A clean probe confirms basic engine communication only;
+`probe_scanner --fixture-signature` additionally requires the harmless CI-only local signature described
+in CI. Neither proves fresh maintained signatures. Verify the actual maintained DB and standard test
+fixture under the authorized operational account before enabling the profile. Stop this service before backup/rollback.
