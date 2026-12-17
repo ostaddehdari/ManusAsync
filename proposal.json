@@ -1,0 +1,1132 @@
+{
+  "schema_version": "1.0",
+  "title": "ManusAsync — سامانه مدیریت حساب و درگاه API ناهمگام",
+  "project_slug": "manusasync",
+  "source_repo": "ostaddehdari/ManusAsync",
+  "control_repo": "ostaddehdari/deployment-center",
+  "sources_reviewed": [
+    {
+      "type": "chat",
+      "description": "گفتگوی حاضر و گزارش تحلیل HAR در همین گفتگو؛ هیچ مقدار حساس منتقل نشده"
+    },
+    {
+      "type": "github",
+      "description": "metadata مخزن و پاسخ empty repository، دسترسی push تایید شد"
+    }
+  ],
+  "facts": [
+    "React و Django و PostgreSQL و Swagger الزامات صریح‌اند.",
+    "پنل مدیر و کاربر، جدول حساب‌های متصل، چند کلید API محلی برای هر حساب، گفتگوی مشابه از نظر کارکرد و اجرای async بدون Chrome در مسیر اجرای وظایف.",
+    "تحلیل قبلی HAR: 655 درخواست شبکه، 261 درخواست به API، 626 frame در دو ارتباط WebSocket؛ الگوی JSON/Connect RPC و Socket.IO و رویدادهای متن/صوت مشاهده شد. این صرفاً مشاهده آزمایشی است، نه قرارداد رسمی یا تأیید دسترسی مستقل.",
+    "ورود گوگل در مرورگر تأیید شد؛ ورود مستقل و روش‌های ایمیل/password/OTP هنوز آزمایش نشده‌اند.",
+    "مخزن مقصد public، خالی و مجوز push برقرار است؛ هیچ credential یا فایل HAR خام در آن قرار نمی‌گیرد.",
+    "هدف مسیر وب /ManusAsync/؛ اطلاعات میزبان/SSH در محیط خصوصی مدیریت می‌شود."
+  ],
+  "assumptions": [
+    "MVP برای استفاده مجاز سازمان کوچک، 20 کاربر همزمان در تست اولیه؛ اعداد هدف پیشنهادی‌اند.",
+    "فارسی RTL پیش‌فرض و ساختار i18n؛ انگلیسی در فاز بعدی.",
+    "هر کاربر workspace شخصی یا عضویت در workspace مجاز دارد؛ مدیرکل می‌تواند وضعیت را ببیند نه اسرار/محتوای خصوصی بدون مجوز جدا.",
+    "کلیدهای API صادرشده متعلق به پلتفرم ManusAsync هستند، نه کلیدهای رسمی Manus؛ مصرف در چارچوب entitlement و شرایط ارائه‌دهنده.",
+    "اجرای task بدون مرورگر؛ احراز هویت اولیه ممکن است تعامل کاربر در مسیر مجاز OAuth داشته باشد.",
+    "هدف معماری ماژولار مونولیت؛ worker جدا با صف PostgreSQL و SSE داخلی؛ Redis فقط با شواهد بار."
+  ],
+  "open_questions": [
+    "آیا استفاده از API رسمی Manus و entitlement حساب فعال است؟ اگر کاربر اصرار بر مسیر خصوصی دارد، مجوز/شرایط ارائه‌دهنده و قرارداد پایدار لازم است.",
+    "آیا API رسمی قابلیت‌های مدل، صوت، تصویر و فایل مورد نیاز را در حساب آزمایشی عرضه می‌کند؟",
+    "سقف مصرف، اندازه فایل، سیاست retention، SLO واقعی و ظرفیت سرور باید تصویب شوند.",
+    "مالکیت حساب‌ها فردی است یا سازمان با اشتراک مجاز؟",
+    "وضعیت واقعی TLS، reverse proxy، پورت‌های موجود، فضای دیسک و backup میزبان هنوز بررسی نشده."
+  ],
+  "problem": "تجمیع حساب‌های مجاز Manus، ارائه رابط گفتگو و API داخلی چندکلیدی، بدون اجرای مرورگر برای پردازش وظایف.",
+  "objectives": [
+    {
+      "id": "OBJ-001",
+      "description": "اتصال مجاز و اجرای ناهمگام",
+      "measure": "یک حساب آزمایشی مجاز و یک task واقعی بدون Chrome"
+    },
+    {
+      "id": "OBJ-002",
+      "description": "خروجی چندرسانه‌ای",
+      "measure": "متن فارسی، صوت، تصویر و فایل در تست‌های قابلیت مجاز"
+    },
+    {
+      "id": "OBJ-003",
+      "description": "مدیریت چندکاربره و چند کلیدی",
+      "measure": "آزمون جداسازی دو tenant و لغو مستقل دو کلید"
+    }
+  ],
+  "actors": [
+    {
+      "id": "ACT-001",
+      "name": "مدیرکل",
+      "permissions": [
+        "مدیریت کاربران و سهمیه",
+        "متادیتای وضعیت و audit",
+        "لغو کلید؛ نه مشاهده credential"
+      ]
+    },
+    {
+      "id": "ACT-002",
+      "name": "کاربر",
+      "permissions": [
+        "مدیریت حساب و کلیدهای خودش",
+        "گفتگو و دانلود خروجی خودش"
+      ]
+    },
+    {
+      "id": "ACT-003",
+      "name": "مصرف‌کننده API",
+      "permissions": [
+        "فقط حساب و scopes اختصاص داده‌شده"
+      ]
+    },
+    {
+      "id": "ACT-004",
+      "name": "سرویس worker",
+      "permissions": [
+        "اجرای مجاز task، ثبت event و artifact با دسترسی محدود"
+      ]
+    }
+  ],
+  "scope": {
+    "mvp": [
+      "FR-001",
+      "FR-002",
+      "FR-003",
+      "FR-004",
+      "FR-005",
+      "FR-006",
+      "FR-007",
+      "FR-008",
+      "FR-009",
+      "FR-010",
+      "FR-011",
+      "FR-012",
+      "FR-014",
+      "FR-015",
+      "FR-017",
+      "FR-018",
+      "FR-019"
+    ],
+    "later": [
+      "FR-013",
+      "FR-016",
+      "FR-020"
+    ],
+    "out_of_scope": [
+      "کپی بصری عین Manus",
+      "دورزدن ورود/ضدبات/سهمیه",
+      "بازپخش توکن یا cookie HAR",
+      "اشتراک حساب خارج مجوز",
+      "استقرار production پیش از پذیرش"
+    ]
+  },
+  "requirements": [
+    {
+      "id": "FR-001",
+      "title": "مدیریت هویت سامانه",
+      "priority": "Must",
+      "description": "ثبت/دعوت، ورود، خروج، بازیابی رمز و تعلیق کاربران؛ session امن با CSRF",
+      "acceptance_criteria": [
+        "کاربر فعال وارد شود؛ حساب تعلیق‌شده و نشست لغوشده 401/403 بگیرند."
+      ]
+    },
+    {
+      "id": "FR-002",
+      "title": "نقش‌ها و جداسازی کاربران",
+      "priority": "Must",
+      "description": "مدیرکل، کاربر، مصرف‌کننده API؛ داده‌ها با workspace و مالک محدود شوند.",
+      "acceptance_criteria": [
+        "کاربر A با شناسه متعلق به B حتی در API و دانلود پاسخ 404/403 بگیرد."
+      ]
+    },
+    {
+      "id": "FR-003",
+      "title": "حساب‌های متصل",
+      "priority": "Must",
+      "description": "جدول حساب‌ها شامل برچسب، ارائه‌دهنده، مالک، وضعیت، آخرین بررسی، اعتبار در صورت عرضه رسمی و عملیات اتصال/قطع/آزمون.",
+      "acceptance_criteria": [
+        "یک حساب از مسیر مجاز متصل شود؛ اعتبارنامه هرگز به UI بازنگردد؛ قطع اتصال دسترسی را متوقف کند."
+      ]
+    },
+    {
+      "id": "FR-004",
+      "title": "اتصال به Manus",
+      "priority": "Must",
+      "description": "Provider adapter ناهمگام با مسیر احراز هویت مجاز و مستند؛ Google/email تنها اگر ارائه‌دهنده مجوز و قرارداد مناسب بدهد. API رسمی مسیر پایه؛ آزمایش پروتکل مشاهده‌شده فقط در محیط مجاز.",
+      "acceptance_criteria": [
+        "با حساب آزمایشی مجاز یک درخواست موفق end-to-end؛ ورود مستقل از مرورگر برای اجرای کارها؛ در نبود مجوز، وضعیت unsupported نه دورزدن."
+      ]
+    },
+    {
+      "id": "FR-005",
+      "title": "گفتگو و پروژه",
+      "priority": "Must",
+      "description": "ساخت پروژه/گفتگو، عنوان، تاریخچه، جستجو، پیام بعدی، انتخاب حساب و مدل قابل عرضه.",
+      "acceptance_criteria": [
+        "دو پیام در یک گفتگو زمینه مشترک داشته باشند؛ تاریخچه بعد از refresh همان باشد."
+      ]
+    },
+    {
+      "id": "FR-006",
+      "title": "اجرای ناهمگام و رویدادها",
+      "priority": "Must",
+      "description": "Job مستقل، صف محدود، event log افزایشی، SSE داخلی، وضعیت queued/running/succeeded/failed/cancelled/needs_input/unknown، reconnect.",
+      "acceptance_criteria": [
+        "قطع اتصال UI موجب اجرای دوباره نشود؛ اتصال مجدد فقط رویدادهای بعد از cursor را بگیرد."
+      ]
+    },
+    {
+      "id": "FR-007",
+      "title": "خروجی متن و فایل",
+      "priority": "Must",
+      "description": "متن تدریجی در صورت پشتیبانی provider، فایل صوتی، تصویر و سند؛ نمایش MIME، حجم، پیش‌نمایش و دانلود کنترل‌شده.",
+      "acceptance_criteria": [
+        "تست مجاز متن فارسی، صوت WAV/MP3، تصویر PNG/JPEG و یک فایل متنی/سند؛ خطای قابلیت ناموجود صریح باشد."
+      ]
+    },
+    {
+      "id": "FR-008",
+      "title": "چند API Key برای یک حساب",
+      "priority": "Must",
+      "description": "هر حساب چند کلید مجزای داخلی با scope، انقضا، محدودیت، نام و وضعیت؛ کلید فقط هنگام ایجاد نمایش داده شود.",
+      "acceptance_criteria": [
+        "دو کلید برای یک حساب صادر شوند؛ لغو یکی دیگری را از کار نیندازد؛ hash کلید ذخیره شود."
+      ]
+    },
+    {
+      "id": "FR-009",
+      "title": "API مصرف‌کننده",
+      "priority": "Must",
+      "description": "API ورژن‌دار ایجاد task، بررسی status، پیام بعدی، SSE و دریافت artifact؛ کلید به یک حساب مجاز محدود باشد.",
+      "acceptance_criteria": [
+        "کلید با scope مناسب task بسازد و خروجی بگیرد؛ scope نامناسب 403؛ درخواست تکراری یک job ایجاد کند."
+      ]
+    },
+    {
+      "id": "FR-010",
+      "title": "Swagger / OpenAPI",
+      "priority": "Must",
+      "description": "مستندات OpenAPI 3، Swagger UI، نمونه‌ها، error envelope، security schemes و relative base path.",
+      "acceptance_criteria": [
+        "schema در CI معتبر؛ نمونه درخواست مجاز در Swagger staging موفق باشد."
+      ]
+    },
+    {
+      "id": "FR-011",
+      "title": "داشبورد مدیرکل",
+      "priority": "Must",
+      "description": "کاربران، حساب‌ها، jobها، وضعیت سلامت، محدودیت مصرف، لغو کلیدها و audit؛ بدون امکان خواندن secrets.",
+      "acceptance_criteria": [
+        "مدیر کاربر را تعلیق کند؛ audit ثبت شود؛ هیچ secret خام در رابط دیده نشود."
+      ]
+    },
+    {
+      "id": "FR-012",
+      "title": "داشبورد کاربر",
+      "priority": "Must",
+      "description": "نمای کلی حساب‌ها، مصرف، کارهای اخیر، گفتگوها، کلیدها و تنظیمات؛ RTL و responsive.",
+      "acceptance_criteria": [
+        "مالک در موبایل و دسکتاپ حساب و کلید خود را مدیریت کند و داده کاربر دیگر نبیند."
+      ]
+    },
+    {
+      "id": "FR-013",
+      "title": "فایل ورودی",
+      "priority": "Should",
+      "description": "پیوست مجاز با محدودیت اندازه/MIME، اسکن و قرنطینه؛ ذخیره خصوصی.",
+      "acceptance_criteria": [
+        "فایل نامعتبر رد شود، فایل معتبر به job مجاز پیوند بخورد."
+      ]
+    },
+    {
+      "id": "FR-014",
+      "title": "سهمیه و کنترل هزینه",
+      "priority": "Must",
+      "description": "سقف روزانه/ماهانه درخواست، همزمانی و اندازه خروجی برای کاربر/حساب/کلید؛ مصرف مشاهده‌شده جدا از تخمین.",
+      "acceptance_criteria": [
+        "در بار همزمان سقف اتمیک رعایت شود؛ مقدار واقعی عرضه‌نشده به‌صورت نامعلوم نشان داده شود."
+      ]
+    },
+    {
+      "id": "FR-015",
+      "title": "مدیریت خطا و بازیابی",
+      "priority": "Must",
+      "description": "timeout، retry محدود برای خطای گذرا، backoff، circuit breaker؛ ارسال دوباره فقط با idempotency قابل اثبات.",
+      "acceptance_criteria": [
+        "خطای 429/503 با backoff و سقف مدیریت شود؛ job مشکوک به اجرای قبلی خودکار دوباره ارسال نشود."
+      ]
+    },
+    {
+      "id": "FR-016",
+      "title": "وبهوک خروجی",
+      "priority": "Should",
+      "description": "وبهوک opt-in امضاشده با delivery log و retry محدود؛ جلوگیری از SSRF.",
+      "acceptance_criteria": [
+        "وبهوک staging امضا را اعتبارسنجی کند؛ مقصد خصوصی/loopback رد شود."
+      ]
+    },
+    {
+      "id": "FR-017",
+      "title": "مدیریت مدل‌ها و قابلیت‌ها",
+      "priority": "Must",
+      "description": "فهرست قابلیت واقعی هر provider/account، مدل‌های مجاز، تفکیک chat/audio/image/file.",
+      "acceptance_criteria": [
+        "مدل یا خروجی غیرمجاز قبل از ایجاد هزینه با پیام واضح رد شود."
+      ]
+    },
+    {
+      "id": "FR-018",
+      "title": "گزارش و audit",
+      "priority": "Must",
+      "description": "ردگیری عملیات مهم بدون prompt/secret پیش‌فرض؛ export گزارش متادیتا با نقش مجاز.",
+      "acceptance_criteria": [
+        "ایجاد/لغو key و تغییر نقش audit شود؛ گزارش فاقد اسرار باشد."
+      ]
+    },
+    {
+      "id": "FR-019",
+      "title": "حذف و نگهداری داده",
+      "priority": "Must",
+      "description": "سیاست حذف گفتگو/artifact و لغو credential؛ purge زمان‌بندی‌شده و امکان خروجی داده مالک.",
+      "acceptance_criteria": [
+        "درخواست حذف فایل طبق retention اجرا و دسترسی آن فوراً قطع شود."
+      ]
+    },
+    {
+      "id": "FR-020",
+      "title": "پنل تنظیمات و سلامت",
+      "priority": "Should",
+      "description": "تنظیمات محدودیت، برند، زبان، وضعیت provider و نگهداری؛ تغییرات نسخه‌دار.",
+      "acceptance_criteria": [
+        "تنظیمات نامعتبر ذخیره نشود؛ سلامت provider با زمان آخرین بررسی مشخص باشد."
+      ]
+    }
+  ],
+  "nonfunctional_requirements": [
+    {
+      "id": "NFR-001",
+      "title": "کارایی",
+      "priority": "Must",
+      "description": "p95 API داخلی غیر-provider ≤ 500ms با بار آزمایشی 20 کاربر همزمان؛ زمان provider جدا گزارش شود.",
+      "acceptance_criteria": [
+        "p95 API داخلی غیر-provider ≤ 500ms با بار آزمایشی 20 کاربر همزمان؛ زمان provider جدا گزارش شود."
+      ]
+    },
+    {
+      "id": "NFR-002",
+      "title": "پایداری",
+      "priority": "Must",
+      "description": "هدف اولیه SLO 99.5% ماهانه برای پنل/API پس از سنجش؛ توقف provider جدا اندازه‌گیری شود.",
+      "acceptance_criteria": [
+        "هدف اولیه SLO 99.5% ماهانه برای پنل/API پس از سنجش؛ توقف provider جدا اندازه‌گیری شود."
+      ]
+    },
+    {
+      "id": "NFR-003",
+      "title": "دسترسی و زبان",
+      "priority": "Must",
+      "description": "RTL فارسی، واکنشگرا 360px تا دسکتاپ، keyboard navigation، هدف WCAG 2.2 AA.",
+      "acceptance_criteria": [
+        "RTL فارسی، واکنشگرا 360px تا دسکتاپ، keyboard navigation، هدف WCAG 2.2 AA."
+      ]
+    },
+    {
+      "id": "NFR-004",
+      "title": "کیفیت",
+      "priority": "Must",
+      "description": "تست مسیرهای حیاتی، پوشش 80% منطق دامنه به‌عنوان هدف اولیه؛ lint/typecheck/build بدون خطا.",
+      "acceptance_criteria": [
+        "تست مسیرهای حیاتی، پوشش 80% منطق دامنه به‌عنوان هدف اولیه؛ lint/typecheck/build بدون خطا."
+      ]
+    },
+    {
+      "id": "SEC-001",
+      "title": "امنیت کلید و credential",
+      "priority": "Must",
+      "description": "hash کلید داخلی؛ secret provider رمزنگاری‌شده با کلید خارج DB؛ هیچ مقدار خام در Git/Log/HAR fixture.",
+      "acceptance_criteria": [
+        "hash کلید داخلی؛ secret provider رمزنگاری‌شده با کلید خارج DB؛ هیچ مقدار خام در Git/Log/HAR fixture."
+      ]
+    },
+    {
+      "id": "SEC-002",
+      "title": "جداسازی و API",
+      "priority": "Must",
+      "description": "RBAC و object-level auth در تمام queryها؛ CORS محدود، CSRF، rate limit، XSS/SSRF protection؛ آزمون منفی tenant.",
+      "acceptance_criteria": [
+        "RBAC و object-level auth در تمام queryها؛ CORS محدود، CSRF، rate limit، XSS/SSRF protection؛ آزمون منفی tenant."
+      ]
+    },
+    {
+      "id": "SEC-003",
+      "title": "ارتباط مجاز",
+      "priority": "Must",
+      "description": "عدم دورزدن CAPTCHA، ضدبات، سهمیه و کنترل دسترسی؛ عدم انتقال یا استخراج session مرورگر؛ استفاده صرفاً در چارچوب مجوز ارائه‌دهنده و مالک.",
+      "acceptance_criteria": [
+        "عدم دورزدن CAPTCHA، ضدبات، سهمیه و کنترل دسترسی؛ عدم انتقال یا استخراج session مرورگر؛ استفاده صرفاً در چارچوب مجوز ارائه‌دهنده و مالک."
+      ]
+    },
+    {
+      "id": "DATA-001",
+      "title": "سلامت داده",
+      "priority": "Must",
+      "description": "PostgreSQL با FK، unique/check، تراکنش، UTC، migration و آزمون همزمانی.",
+      "acceptance_criteria": [
+        "PostgreSQL با FK، unique/check، تراکنش، UTC، migration و آزمون همزمانی."
+      ]
+    },
+    {
+      "id": "OPS-001",
+      "title": "پشتیبان و بازیابی",
+      "priority": "Must",
+      "description": "هدف پیشنهادی RPO 24h/RTO 4h، backup رمزنگاری‌شده خارج سرور و restore آزمایشی.",
+      "acceptance_criteria": [
+        "هدف پیشنهادی RPO 24h/RTO 4h، backup رمزنگاری‌شده خارج سرور و restore آزمایشی."
+      ]
+    },
+    {
+      "id": "OPS-002",
+      "title": "استقرار",
+      "priority": "Must",
+      "description": "زیرمسیر /ManusAsync/، health checks، TLS، سرویس non-root، staging، rollback و regression سایر سایت‌ها.",
+      "acceptance_criteria": [
+        "زیرمسیر /ManusAsync/، health checks، TLS، سرویس non-root، staging، rollback و regression سایر سایت‌ها."
+      ]
+    }
+  ],
+  "data_entities": [
+    {
+      "name": "Workspace",
+      "fields": [
+        "id UUID PK",
+        "name varchar(120)",
+        "owner_id FK User",
+        "status enum default active",
+        "created_at timestamptz"
+      ],
+      "constraints": [
+        "owner+name unique",
+        "status index"
+      ],
+      "relationships": [
+        "مرز tenant؛ حذف کنترل‌شده"
+      ]
+    },
+    {
+      "name": "User",
+      "fields": [
+        "id UUID PK",
+        "email citext unique",
+        "password_hash Django",
+        "active bool default true",
+        "created_at/last_login UTC",
+        "display_name nullable"
+      ],
+      "constraints": [
+        "email unique",
+        "active index"
+      ],
+      "relationships": [
+        "PII؛ رمز فقط hash"
+      ]
+    },
+    {
+      "name": "Membership",
+      "fields": [
+        "id UUID PK",
+        "workspace_id FK",
+        "user_id FK",
+        "role enum",
+        "status enum"
+      ],
+      "constraints": [
+        "unique(workspace_id,user_id)",
+        "index(user_id,status)"
+      ],
+      "relationships": [
+        "حذف عضویت نه حذف حساب"
+      ]
+    },
+    {
+      "name": "ProviderAccount",
+      "fields": [
+        "id UUID PK",
+        "workspace_id FK",
+        "created_by FK",
+        "label varchar(100)",
+        "provider enum",
+        "external_ref nullable",
+        "state enum",
+        "capability jsonb default {}; last_checked_at nullable",
+        "revoked_at nullable"
+      ],
+      "constraints": [
+        "unique(workspace_id,label)",
+        "index(workspace_id,state)"
+      ],
+      "relationships": [
+        "شناسه خارجی حساس؛ نمایش masked"
+      ]
+    },
+    {
+      "name": "CredentialRef",
+      "fields": [
+        "id UUID PK",
+        "account_id FK",
+        "encrypted_secret bytea",
+        "key_version int",
+        "status enum",
+        "expires_at nullable",
+        "rotated_at nullable"
+      ],
+      "constraints": [
+        "unique(account,version)",
+        "یک credential فعال به ازای حساب/نوع"
+      ],
+      "relationships": [
+        "محرمانه؛ کلید رمز خارج DB؛ حذف پس از لغو"
+      ]
+    },
+    {
+      "name": "ApiKey",
+      "fields": [
+        "id UUID PK",
+        "account_id FK",
+        "created_by FK",
+        "prefix varchar(16) unique",
+        "digest bytea unique",
+        "name varchar(100)",
+        "scopes jsonb",
+        "status enum",
+        "expires_at/last_used_at nullable"
+      ],
+      "constraints": [
+        "index(account_id,status)",
+        "check expiry",
+        "no plain key"
+      ],
+      "relationships": [
+        "پیشوند غیرمحرمانه؛ digest؛ audit"
+      ]
+    },
+    {
+      "name": "QuotaPolicy",
+      "fields": [
+        "id UUID PK",
+        "workspace/account/key FK nullable با target دقیق",
+        "daily_limit int",
+        "monthly_limit int",
+        "concurrency int",
+        "max_bytes bigint"
+      ],
+      "constraints": [
+        "check همه limits>=0",
+        "exactly one target",
+        "unique target"
+      ],
+      "relationships": [
+        "مدیریت اتمیک quota"
+      ]
+    },
+    {
+      "name": "Project",
+      "fields": [
+        "id UUID PK",
+        "workspace_id FK",
+        "owner_id FK",
+        "title varchar(200)",
+        "created_at",
+        "archived_at nullable"
+      ],
+      "constraints": [
+        "index(workspace_id,created_at)"
+      ],
+      "relationships": [
+        "مالک و tenant"
+      ]
+    },
+    {
+      "name": "Conversation",
+      "fields": [
+        "id UUID PK",
+        "project_id FK nullable",
+        "workspace_id FK",
+        "account_id FK",
+        "owner_id FK",
+        "provider_ref nullable",
+        "title",
+        "state",
+        "updated_at"
+      ],
+      "constraints": [
+        "index(workspace_id,updated_at)",
+        "unique(account,provider_ref) در صورت وجود"
+      ],
+      "relationships": [
+        "reference محرمانه"
+      ]
+    },
+    {
+      "name": "Message",
+      "fields": [
+        "id UUID PK",
+        "conversation_id FK",
+        "role enum",
+        "content text",
+        "ordinal bigint",
+        "created_at"
+      ],
+      "constraints": [
+        "unique(conversation_id,ordinal)",
+        "index conversation,ordinal"
+      ],
+      "relationships": [
+        "محتوای کاربر؛ retention configurable"
+      ]
+    },
+    {
+      "name": "Task",
+      "fields": [
+        "id UUID PK",
+        "conversation_id FK",
+        "account_id FK",
+        "key_id FK nullable",
+        "requester_id FK nullable",
+        "state enum",
+        "idempotency_key varchar(100) nullable",
+        "provider_ref nullable",
+        "error_code nullable",
+        "attempts int",
+        "created_at/started_at/finished_at nullable"
+      ],
+      "constraints": [
+        "unique(account,key,idempotency) با actor scope و constraint مناسب null",
+        "index(state,created_at)",
+        "locking"
+      ],
+      "relationships": [
+        "متادیتا؛ حذف طبق سیاست"
+      ]
+    },
+    {
+      "name": "TaskEvent",
+      "fields": [
+        "id UUID PK",
+        "task_id FK",
+        "seq bigint",
+        "kind enum",
+        "payload jsonb validated",
+        "received_at UTC",
+        "upstream_event_ref nullable"
+      ],
+      "constraints": [
+        "unique(task,seq)",
+        "unique(task,upstream_event_ref) اگر مقدار دارد"
+      ],
+      "relationships": [
+        "payload فقط whitelist؛ retention"
+      ]
+    },
+    {
+      "name": "Artifact",
+      "fields": [
+        "id UUID PK",
+        "task_id FK",
+        "filename varchar(255)",
+        "mime varchar(100)",
+        "bytes bigint",
+        "sha256 char(64)",
+        "storage_key text",
+        "status",
+        "created_at",
+        "deleted_at nullable"
+      ],
+      "constraints": [
+        "check bytes>=0",
+        "unique storage_key",
+        "index(task_id,status)"
+      ],
+      "relationships": [
+        "private storage؛ no signed URL persisted"
+      ]
+    },
+    {
+      "name": "UsageEvent",
+      "fields": [
+        "id UUID PK",
+        "workspace/account/key/task FK",
+        "metric enum",
+        "amount numeric",
+        "occurred_at",
+        "source enum observed/estimated"
+      ],
+      "constraints": [
+        "check amount>=0",
+        "unique(task,metric,source) برای ثبت نهایی",
+        "index(account,occurred_at)"
+      ],
+      "relationships": [
+        "متادیتا مالی/مصرف محدود"
+      ]
+    },
+    {
+      "name": "AuditLog",
+      "fields": [
+        "id UUID PK",
+        "workspace_id FK nullable",
+        "actor_id FK nullable",
+        "action enum",
+        "target_type/id",
+        "result",
+        "correlation_id",
+        "created_at"
+      ],
+      "constraints": [
+        "index(workspace_id,created_at)",
+        "append-only"
+      ],
+      "relationships": [
+        "بدون secret/prompt؛ retention"
+      ]
+    },
+    {
+      "name": "WebhookSubscription",
+      "fields": [
+        "id UUID PK",
+        "workspace_id FK",
+        "target_url text",
+        "secret_ref",
+        "events jsonb",
+        "enabled bool",
+        "created_at"
+      ],
+      "constraints": [
+        "index(workspace_id,enabled)",
+        "validated public HTTPS"
+      ],
+      "relationships": [
+        "اختیاری بعد MVP؛ URL محرمانه"
+      ]
+    },
+    {
+      "name": "WebhookDelivery",
+      "fields": [
+        "id UUID PK",
+        "subscription_id FK",
+        "event_id FK",
+        "attempt int",
+        "state",
+        "next_at",
+        "response_code nullable"
+      ],
+      "constraints": [
+        "unique(subscription,event,attempt)",
+        "index(state,next_at)"
+      ],
+      "relationships": [
+        "متادیتا بدون response body"
+      ]
+    }
+  ],
+  "api_contracts": [
+    {
+      "operation": "POST /auth/login/",
+      "auth": "session+CSRF",
+      "request": "email/password سامانه (نه Manus)",
+      "response": "200 user؛ 401/429"
+    },
+    {
+      "operation": "POST /auth/logout/",
+      "auth": "session+CSRF",
+      "request": "-",
+      "response": "204؛ 401"
+    },
+    {
+      "operation": "GET /me/",
+      "auth": "session",
+      "request": "-",
+      "response": "200 profile/permissions"
+    },
+    {
+      "operation": "GET/POST /admin/users/؛ PATCH /admin/users/{id}/",
+      "auth": "admin",
+      "request": "filter/cursor یا email,role,state",
+      "response": "200/201؛ 403/409"
+    },
+    {
+      "operation": "GET/POST /accounts/",
+      "auth": "session",
+      "request": "filter/cursor یا label,provider",
+      "response": "200/201؛ 400/403"
+    },
+    {
+      "operation": "POST /accounts/{id}/connect/",
+      "auth": "owner",
+      "request": "method مجاز، بدون credential در log؛ secure flow",
+      "response": "202 pending؛ 409/422 unsupported"
+    },
+    {
+      "operation": "POST /accounts/{id}/check/؛ POST /accounts/{id}/disconnect/",
+      "auth": "owner/admin محدود",
+      "request": "-",
+      "response": "202/204؛ 403"
+    },
+    {
+      "operation": "GET/POST /accounts/{id}/keys/",
+      "auth": "owner",
+      "request": "name, scopes, expiry, quota",
+      "response": "200 masked list /201 key فقط یک بار"
+    },
+    {
+      "operation": "POST /keys/{id}/revoke/",
+      "auth": "owner/admin محدود",
+      "request": "-",
+      "response": "204؛ 404"
+    },
+    {
+      "operation": "GET/POST /projects/؛ GET/POST /conversations/",
+      "auth": "session",
+      "request": "cursor/label/account_id",
+      "response": "200/201؛ 400/404"
+    },
+    {
+      "operation": "POST /tasks/",
+      "auth": "session یا API key(tasks:write)",
+      "request": "account_id, conversation_id?, prompt, model?, output_types[]؛ Idempotency-Key",
+      "response": "202 task_id/status؛ 409/422/429"
+    },
+    {
+      "operation": "POST /tasks/{id}/messages/",
+      "auth": "tasks:write",
+      "request": "prompt, attachments?؛ Idempotency-Key",
+      "response": "202 child task؛ 409/422"
+    },
+    {
+      "operation": "GET /tasks/{id}/؛ GET /tasks/",
+      "auth": "tasks:read",
+      "request": "cursor, status",
+      "response": "200 metadata/result؛ 404"
+    },
+    {
+      "operation": "GET /tasks/{id}/events/",
+      "auth": "tasks:read",
+      "request": "Last-Event-ID یا cursor",
+      "response": "200 text/event-stream؛ heartbeat/seq؛ 404"
+    },
+    {
+      "operation": "POST /tasks/{id}/cancel/",
+      "auth": "tasks:write",
+      "request": "-",
+      "response": "202 cancel requested؛ 409 unsupported"
+    },
+    {
+      "operation": "GET /tasks/{id}/artifacts/؛ GET /artifacts/{id}/download/",
+      "auth": "artifacts:read",
+      "request": "-",
+      "response": "200 list/stream؛ 404/410"
+    },
+    {
+      "operation": "POST /uploads/",
+      "auth": "session یا files:write",
+      "request": "multipart file",
+      "response": "201 artifact_ref؛ 413/415/422"
+    },
+    {
+      "operation": "GET /usage/؛ GET /admin/audit/",
+      "auth": "owner/admin",
+      "request": "cursor,period",
+      "response": "200 totals؛ 403"
+    },
+    {
+      "operation": "GET /schema/؛ GET /docs/",
+      "auth": "session یا staging policy",
+      "request": "-",
+      "response": "OpenAPI/Swagger"
+    },
+    {
+      "operation": "GET /health/live/؛ GET /health/ready/",
+      "auth": "network restricted",
+      "request": "-",
+      "response": "200/503؛ no secrets"
+    }
+  ],
+  "architecture": {
+    "style": "modular-monolith + async worker",
+    "rationale": "ساده، قابل تست و توسعه",
+    "modules": [
+      "identity",
+      "workspaces",
+      "accounts",
+      "keys",
+      "provider",
+      "conversations",
+      "tasks",
+      "events",
+      "artifacts",
+      "quota",
+      "audit",
+      "api",
+      "dashboard",
+      "ops"
+    ],
+    "adrs": [
+      {
+        "id": "ADR-01",
+        "decision": "Django modular monolith + DRF",
+        "rationale": "کاهش پیچیدگی و transaction یکپارچه؛ میکروسرویس فعلاً هزینه اضافی."
+      },
+      {
+        "id": "ADR-02",
+        "decision": "React + TypeScript strict + Vite",
+        "rationale": "پنل SPA RTL و type safety؛ UI از نظر بصری مستقل، نه کپی Manus."
+      },
+      {
+        "id": "ADR-03",
+        "decision": "PostgreSQL + worker مستقل",
+        "rationale": "صف با claim اتمیک SKIP LOCKED، lease و retry؛ Redis/Celery در صورت شواهد رشد، نه الزام MVP."
+      },
+      {
+        "id": "ADR-04",
+        "decision": "Provider adapter async + HTTPX + SSE داخلی",
+        "rationale": "اجرای مجاز API رسمی اولویت؛ Socket.IO آزمایشی فقط با قرارداد مجاز؛ fallback با polling؛ کلاینت UI مستقل از upstream."
+      },
+      {
+        "id": "ADR-05",
+        "decision": "کلید API opaque scoped",
+        "rationale": "API Key محلی چندتایی/حساب، hash/HMAC، rotation و revoke؛ JWT برای service keys لازم نیست."
+      },
+      {
+        "id": "ADR-06",
+        "decision": "Private artifact store",
+        "rationale": "فایل‌ها خارج webroot با کنترل مالکیت و download stream؛ Object Storage در صورت نیاز."
+      },
+      {
+        "id": "ADR-07",
+        "decision": "reverse proxy زیرمسیر",
+        "rationale": "base path ثابت؛ Nginx یا reverse proxy موجود؛ عدم تغییر سایت‌های دیگر؛ TLS و SSE بدون buffering."
+      }
+    ]
+  },
+  "security": {
+    "threats": [
+      "cross-tenant IDOR",
+      "credential leak",
+      "key abuse",
+      "SSRF",
+      "XSS/CSRF",
+      "duplicate execution",
+      "malicious attachment"
+    ],
+    "controls": [
+      "RBAC+object auth",
+      "credential vault",
+      "hash API keys",
+      "rate limit",
+      "private artifact storage",
+      "idempotency",
+      "TLS",
+      "sanitized logs",
+      "SAST",
+      "revocation"
+    ],
+    "data_classification": "public docs / internal metadata / confidential prompts, artifacts, identities / restricted credentials"
+  },
+  "engineering": {
+    "code_quality": [
+      "Python typing/ruff/mypy",
+      "TypeScript strict/ESLint/Prettier",
+      "small modules/interface boundaries",
+      "no raw HAR or .env in Git"
+    ],
+    "testing": [
+      "pytest/DRF integration",
+      "Vitest/Playwright UI only",
+      "provider mock and opt-in real test",
+      "security and quota concurrency",
+      "migration rollback and restore"
+    ],
+    "ci_cd": [
+      "lint→typecheck→unit→integration→build→security scan→approval→staging→production"
+    ]
+  },
+  "deployment": {
+    "server": null,
+    "domain": null,
+    "base_path": "/ManusAsync/",
+    "environment": "staging-first",
+    "notes": [
+      "میزبان و دامنه در گفتگو خصوصی مشخص شده‌اند؛ server configuration via private environment.",
+      "TLS، non-root، nginx existing، PostgreSQL internal، rollback",
+      "عدم تغییر production قبل از preflight/approval"
+    ]
+  },
+  "risks": [
+    {
+      "id": "R01",
+      "title": "تغییر/عدم مجوز پروتکل خصوصی",
+      "impact": "زیاد",
+      "mitigation": "گیت مجوز و API رسمی، adapter، تست قرارداد؛ توقف مسیر غیرمجاز"
+    },
+    {
+      "id": "R02",
+      "title": "افشای HAR/credential",
+      "impact": "زیاد",
+      "mitigation": "لغو نشست ضبط‌شده، حذف fixture خام، secret scanning، redaction"
+    },
+    {
+      "id": "R03",
+      "title": "مصرف ناخواسته اعتبار یا اجرای دوباره",
+      "impact": "زیاد",
+      "mitigation": "quota اتمیک، idempotency، وضعیت unknown، بدون fallback حساب دیگر"
+    },
+    {
+      "id": "R04",
+      "title": "نشت داده tenant",
+      "impact": "زیاد",
+      "mitigation": "فیلتر workspace، object authorization و آزمون منفی"
+    },
+    {
+      "id": "R05",
+      "title": "عدم پشتیبانی خروجی چندرسانه‌ای",
+      "impact": "متوسط",
+      "mitigation": "capability negotiation و تست واقعی، خطای صریح"
+    },
+    {
+      "id": "R06",
+      "title": "اختلال سایت‌های موجود در میزبان",
+      "impact": "زیاد",
+      "mitigation": "preflight read-only، backup config، staging، review و rollback"
+    },
+    {
+      "id": "R07",
+      "title": "پر شدن دیسک",
+      "impact": "متوسط",
+      "mitigation": "سقف، retention، alert و backup بیرونی"
+    }
+  ],
+  "stages": [
+    {
+      "id": "S01",
+      "title": "کشف و توافق اتصال",
+      "requirements": [
+        "FR-004",
+        "SEC-003"
+      ],
+      "tests": "T01",
+      "deliverable": "ADR مجوز، تست قرارداد مجاز، تصمیم go/no-go"
+    },
+    {
+      "id": "S02",
+      "title": "زیرساخت و PostgreSQL",
+      "requirements": [
+        "DATA-001",
+        "OPS-001"
+      ],
+      "tests": "T02",
+      "deliverable": "Django skeleton، migration، محیط توسعه"
+    },
+    {
+      "id": "S03",
+      "title": "هویت و نقش‌ها",
+      "requirements": [
+        "FR-001",
+        "FR-002",
+        "SEC-002"
+      ],
+      "tests": "T03",
+      "deliverable": "پنل auth، policy و تست جداسازی"
+    },
+    {
+      "id": "S04",
+      "title": "مدیریت حساب و کلید",
+      "requirements": [
+        "FR-003",
+        "FR-008",
+        "SEC-001"
+      ],
+      "tests": "T04",
+      "deliverable": "حساب‌های متصل و key lifecycle"
+    },
+    {
+      "id": "S05",
+      "title": "موتور async و وظیفه",
+      "requirements": [
+        "FR-004",
+        "FR-006",
+        "FR-014",
+        "FR-015",
+        "FR-017"
+      ],
+      "tests": "T05",
+      "deliverable": "provider adapter، worker، event log"
+    },
+    {
+      "id": "S06",
+      "title": "چت، فایل و خروجی",
+      "requirements": [
+        "FR-005",
+        "FR-007",
+        "FR-013",
+        "FR-019"
+      ],
+      "tests": "T06",
+      "deliverable": "گفتگو، نمایش و دانلود خصوصی"
+    },
+    {
+      "id": "S07",
+      "title": "API و Swagger",
+      "requirements": [
+        "FR-009",
+        "FR-010",
+        "FR-016"
+      ],
+      "tests": "T07",
+      "deliverable": "OpenAPI و contract tests"
+    },
+    {
+      "id": "S08",
+      "title": "داشبوردها",
+      "requirements": [
+        "FR-011",
+        "FR-012",
+        "FR-018",
+        "FR-020",
+        "NFR-003"
+      ],
+      "tests": "T08",
+      "deliverable": "React/RTL، مدیر و کاربر"
+    },
+    {
+      "id": "S09",
+      "title": "سخت‌سازی و CI",
+      "requirements": [
+        "NFR-001",
+        "NFR-002",
+        "NFR-004",
+        "SEC-001",
+        "SEC-002"
+      ],
+      "tests": "T09",
+      "deliverable": "load/security/CI و شواهد"
+    },
+    {
+      "id": "S10",
+      "title": "استقرار و پذیرش",
+      "requirements": [
+        "OPS-001",
+        "OPS-002"
+      ],
+      "tests": "T10",
+      "deliverable": "staging، backup، rollback، پذیرش production"
+    }
+  ],
+  "definition_of_done": [
+    "تمام Mustها تست پذیرش و شواهد دارند",
+    "هیچ secret خام در مخازن و لاگ‌ها نیست",
+    "Swagger و schema validated",
+    "پذیرش provider و قابلیت‌ها در حساب مجاز",
+    "پشتیبان و rollback آزمایش شده",
+    "تایید استقرار و smoke test بدون اختلال سایت‌های دیگر"
+  ]
+}
