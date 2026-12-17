@@ -31,8 +31,26 @@ if(!process.env.SYNTHETIC_BROWSER_PASSWORD)throw new Error('Synthetic fixture pa
   await page.getByText('وضعیت: succeeded',{exact:false}).waitFor();
   const data=await (await page.request.get('http://127.0.0.1:5173/ManusAsync/api/v1/tasks/'+task.id+'/')).json();
   assert.equal(data.status,'succeeded');assert.equal(data.events.find(e=>e.kind==='attachments').payload.count,1);
+  // Create a project, search its conversation, and verify output survives selection changes.
+  await page.getByLabel('نام پروژه جدید').fill('Browser fixture project')
+  await page.getByRole('button',{name:'ساخت پروژه'}).click()
+  await page.getByLabel('انتخاب پروژه').locator('option',{hasText:'Browser fixture project'}).waitFor({state:'attached'})
+  await page.getByLabel('جستجوی عنوان گفتگو').fill('Browser fixture conversation')
+  await page.getByRole('button',{name:'گفتگوی جدید'}).click()
+  await page.getByLabel('انتخاب گفتگو').locator('option',{hasText:'Browser fixture conversation'}).waitFor({state:'attached'})
+  const selected=await page.getByLabel('انتخاب گفتگو').inputValue()
+  assert.ok(selected)
+  await page.getByLabel('نوع خروجی').selectOption('file')
+  await page.locator('textarea').fill('synthetic output fixture')
+  await page.getByRole('button',{name:'ارسال',exact:true}).click()
+  await page.getByText('وضعیت: succeeded',{exact:false}).waitFor()
+  await page.getByRole('link',{name:'sample.txt'}).waitFor()
+  await page.getByLabel('انتخاب گفتگو').selectOption('')
+  await page.getByLabel('انتخاب گفتگو').selectOption(selected)
+  await page.getByRole('link',{name:'sample.txt'}).waitFor()
+  await page.getByRole('link',{name:'خروجی JSON صفحه اول گفتگو'}).waitFor()
   await page.setViewportSize({width:1280,height:800});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  console.log('PASS browser: upload, quarantine, refresh, approved first-message attachment, mobile and desktop; scanner response mocked');
+  console.log('PASS browser: upload, quarantine, refresh, approved first-message attachment, project search, persisted file output, history export, mobile and desktop; scanner response mocked');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exit(1)})
