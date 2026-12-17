@@ -68,7 +68,9 @@ jobs:
           trap '"${dc[@]}" down --volumes --remove-orphans >/dev/null; rm -f "$envfile" "$backup"' EXIT
           # No Compose auto-generated build tags and no second worktree context ambiguity.
           mkdir "$prior"
-          git archive 9d0b359b508926c7c00b20906c94c985d1f5e0d2 | tar -xf - -C "$prior"
+          # Archive only tracked source; restore canonical source readability despite secret-file umask.
+          git -c tar.umask=0022 archive 9d0b359b508926c7c00b20906c94c985d1f5e0d2 | (umask 022; tar -xf - -C "$prior")
+          chmod -R a+rX "$prior"
           test -f "$prior/backend/config/wsgi.py"
           build_images() {
             local scope="$1" context="$2" tag="manusasync-ci-$1"
