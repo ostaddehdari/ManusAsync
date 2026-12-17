@@ -49,8 +49,19 @@ if(!process.env.SYNTHETIC_BROWSER_PASSWORD)throw new Error('Synthetic fixture pa
   await page.getByLabel('انتخاب گفتگو').selectOption(selected)
   await page.getByRole('link',{name:'sample.txt'}).waitFor()
   await page.getByRole('link',{name:'خروجی JSON صفحه اول گفتگو'}).waitFor()
+  await page.getByLabel('نوع خروجی').selectOption('image')
+  await page.locator('textarea').fill('synthetic image fixture')
+  await page.getByRole('button',{name:'ارسال',exact:true}).click()
+  await page.getByText('وضعیت: succeeded',{exact:false}).waitFor()
+  await page.locator('img[src$="/preview/"]').first().waitFor()
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('img[src$="/preview/"]')).some(i=>i.naturalWidth>0))
+  await page.getByLabel('نوع خروجی').selectOption('audio')
+  await page.locator('textarea').fill('synthetic audio fixture')
+  await page.getByRole('button',{name:'ارسال',exact:true}).click()
+  await page.getByText('وضعیت: succeeded',{exact:false}).waitFor()
+  await page.locator('audio[src$="/preview/"]').first().waitFor()
   await page.setViewportSize({width:1280,height:800});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  console.log('PASS browser: upload, quarantine, refresh, approved first-message attachment, project search, persisted file output, history export, mobile and desktop; scanner response mocked');
+  console.log('PASS browser: upload, quarantine, refresh, approved first-message attachment, project search, persisted file output, history export, private image/audio preview, mobile and desktop; scanner response mocked');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exit(1)})

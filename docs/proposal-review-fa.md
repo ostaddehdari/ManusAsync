@@ -14,12 +14,12 @@
 | S05-W01-T01 | claim اتمیک، lease، cursor، idempotency و جلوگیری از retry مبهم؛ کنترل مجوز صف | توسعه پاس؛ needs_input فعال/upstream reconciliation نیاز قرارداد واقعی |
 | S05-W02-T01 | quota concurrent و mock execution؛ مدل نامعتبر رد می‌شود | توسعه پاس با استثنای گیت واقعی؛ اعتبار upstream نامعلوم |
 | S06-W01-T01 | متن فارسی مصنوعی، follow-up، پروژه و جستجوی عنوان، صفحه‌بندی و بازیابی خروجی | توسعه پاس؛ زمینه واقعی، streaming upstream و مدل‌های واقعی هنوز unsupported |
-| S06-W02-T01 | فایل خصوصی، scoped attachment، اسکن ClamAV واقعی CI، بایگانی غیرمخرب و export صفحه | BLOCKED: امضاهای عملیاتی، retention تصویب‌شده/زمان‌بندی واقعی، رسانه واقعی |
+| S06-W02-T01 | فایل خصوصی، پیش‌نمایش passive صوت/تصویر با کنترل مالکیت، scoped attachment، اسکن ClamAV واقعی CI، بایگانی غیرمخرب و export صفحه | BLOCKED: امضاهای عملیاتی، retention تصویب‌شده/زمان‌بندی واقعی، رسانه واقعی |
 | S07-W01-T01 | OpenAPI 3.0.3، پوشش مسیرهای نسخه‌دار و bodyها، key scope/idempotency | توسعه پاس؛ مثال‌های Swagger در HTTPS مقصد باقی |
 | S07-W02-T01 | opt-in webhook با امضا، bounded retry و SSRF rejection | توسعه پاس؛ مقصد webhook واقعی disabled |
 | S08-W01-T01 | dashboard، account/project/chat/settings، responsive | توسعه پاس؛ UX مستقل و پوشش همه edge caseها باقی |
 | S08-W02-T01 | admin، user suspend/quota/audit و کلیدهای masked، لغو و CSV metadata | توسعه پاس؛ chart/time-series و فیلتر گسترده جزئیات فاز تکمیلی |
-| S09-W01-T01 | تست منفی امنیت، dependency audits، lint/build؛ عدم dispatch پس از revoke | توسعه پاس؛ تست نفوذ مستقل و پوشش عددی 80% کل منطق ثابت نشده |
+| S09-W01-T01 | تست منفی امنیت، dependency audits، lint/build؛ عدم dispatch پس از revoke | توسعه پاس؛ تست نفوذ مستقل باقی؛ پوشش خطی Backend بدون migrations حدود ۸۸٪ و کتابخانه provider حدود ۹۱٪ با فیک/آفلاین؛ پوشش شاخه‌ها و عملیات واقعی جداگانه |
 | S09-W02-T01 | benchmark تاریخی 20 نفر، p95 حدود 317ms محلی؛ manus_status aggregate | توسعه پاس؛ SLO ماهانه، alert و ظرفیت واقعی هنوز اندازه‌گیری نشده |
 | S10-W01-T01 | Docker/DB/Worker/Web healthy، backup و restore مصنوعی، راهنمای preflight/TLS | BLOCKED: انتساب میزبان، inventory، مسیر 404 و HTTPS مقصد |
 | S10-W02-T01 | چرخهٔ واقعی Docker rollback/forward در Runner با دادهٔ مصنوعی؛ اسکریپت مشروط و runbook | BLOCKED: release/rollback مقصد، live gate و non-disruption |
@@ -34,4 +34,4 @@
 - NFR-001/002/003/004، SEC-001..003، DATA-001، OPS-001/002: تست محلی بار، TLS محلی تاریخی، کنترل auth/secret و PostgreSQL، restore و rollback CI موجود؛ SLO/RPO/RTO واقعی، backup رمزنگاری و offsite، مانیتور، WCAG و review مستقل نیاز محیط/زمان/تصمیم دارند. هیچ ادعای گواهینامه امنیت یا production readiness نیست.
 
 ## تصمیم‌های بازبینی
-حساب زنده خاموش، scanner fail-closed، archive غیرمخرب، خروجی JSON صفحه‌ای و CSV متادیتا محدود، عملیات status فقط aggregate؛ لغو قبل dispatch بررسی می‌شود، لغو اجرای از قبل ارسال‌شده به upstream تضمین نمی‌شود. قفل‌ها و تغییرات بدون migration جدید هستند. سیاست حفظ داده یا نصب server را خودکار فرض نمی‌کنیم.
+حساب زنده خاموش، پیش‌نمایش فقط رسانه passive خروجی و حذف منطقی صریح، scanner fail-closed، archive غیرمخرب، خروجی JSON صفحه‌ای و CSV متادیتا محدود، عملیات status فقط aggregate؛ لغو قبل dispatch بررسی می‌شود، لغو اجرای از قبل ارسال‌شده به upstream تضمین نمی‌شود. قفل‌ها و تغییرات بدون migration جدید هستند. سیاست حفظ داده یا نصب server را خودکار فرض نمی‌کنیم.

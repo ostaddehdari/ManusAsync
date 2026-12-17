@@ -63,6 +63,8 @@ def build_schema():
     add("/tasks/{task_id}/artifacts/","get","List private artifacts",both)
     add("/artifacts/{artifact_id}/download/","get","Download authorized file",both)
     paths["/artifacts/{artifact_id}/download/"]["get"]["responses"]["200"]={"description":"Private file","content":{"application/octet-stream":{"schema":{"type":"string","format":"binary"}}}}
+    add("/artifacts/{artifact_id}/preview/","get","Private passive image/audio output preview",both)
+    paths["/artifacts/{artifact_id}/preview/"]["get"]["responses"]["200"]={"description":"Passive media only","content":{mime:{"schema":{"type":"string","format":"binary"}} for mime in ("image/png","image/jpeg","audio/wav","audio/mpeg")}}
     add("/artifacts/{artifact_id}/delete/","post","Logically delete artifact",both)
     add("/uploads/","get","List conversation draft inputs",both)
     paths["/uploads/"]["get"]["parameters"]=[{"name":"conversation_id","in":"query","required":True,"schema":{"type":"string","format":"uuid"}}]

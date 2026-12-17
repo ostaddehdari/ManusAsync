@@ -35,6 +35,20 @@ def download(request,artifact_id):
     except (OSError,ValueError):raise Http404
     r["Cache-Control"]="no-store";r["X-Content-Type-Options"]="nosniff";return r
 
+@require_GET
+def preview(request,artifact_id):
+    user,key=principal(request,"artifacts:read")
+    if not user:return error("UNAUTHORIZED","مجوز کافی نیست",401)
+    a=visible(user,key,artifact_id)
+    # Inline only known passive image/audio output. Never render SVG, PDF, HTML,
+    # uploaded input or a quarantined/deleted file as same-origin document.
+    if a.origin!="output" or a.mime not in {"image/png","image/jpeg","audio/wav","audio/mpeg"}:raise Http404
+    try:r=FileResponse(artifact_path(a).open("rb"),as_attachment=False,filename=a.filename,content_type=a.mime)
+    except (OSError,ValueError):raise Http404
+    r["Cache-Control"]="no-store";r["X-Content-Type-Options"]="nosniff"
+    r["Content-Security-Policy"]="default-src 'none'; sandbox"
+    return r
+
 @session_or_bearer
 @require_POST
 def delete(request,artifact_id):

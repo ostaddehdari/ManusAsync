@@ -45,6 +45,7 @@ from apps.artifacts import views as artifacts
 urlpatterns += [
     path("api/v1/tasks/<uuid:task_id>/artifacts/", artifacts.collection),
     path("api/v1/artifacts/<uuid:artifact_id>/download/", artifacts.download),
+    path("api/v1/artifacts/<uuid:artifact_id>/preview/", artifacts.preview),
     path("api/v1/artifacts/<uuid:artifact_id>/delete/", artifacts.delete),
     path("api/v1/uploads/", artifacts.upload),
     path("api/v1/uploads/<uuid:artifact_id>/", artifacts.upload_status),

@@ -41,3 +41,5 @@ retention policy should enable physical purge. Neither automatic purge nor
 scanner socket configuration is enabled by default.
 
 Optional scheduling: run `python manage.py runartifactmaintenance --interval 60 --limit 20 --days 90` as a separate supervised process with the same environment and artifact volume. It scans in bounded batches and reports retention eligibility only (no automatic physical purge). `--once` is a one-pass operational check. Configure and verify a real maintained signature database on the deployment host. CI uses an inert custom signature only to prove scanner integration, not real-world detection coverage.
+
+Private preview is available only for active output PNG/JPEG and WAV/MP3, through the same owner/key authorization as downloads; inputs and PDF/text are not rendered inline. No-store, nosniff and restrictive response CSP are applied. UI logical deletion cuts subsequent preview/download access; the physical file is preserved until approved retention. For larger media, seek/range delivery and upstream acceptance remain separate from this synthetic preview.

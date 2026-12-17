@@ -186,3 +186,21 @@ class ArtifactTests(TestCase):
         body={"conversation_id":cid,"prompt":"foreign","attachment_ids":[aid]}
         self.assertEqual(self.client.post("/api/v1/tasks/",body,content_type="application/json",HTTP_IDEMPOTENCY_KEY="foreign",HTTP_AUTHORIZATION="Bearer "+raw2).status_code,422)
         self.assertEqual(self.client.post(f"/api/v1/artifacts/{aid}/delete/",HTTP_AUTHORIZATION="Bearer "+raw1).status_code,200)
+
+    def test_passive_preview_only_and_authorized(self):
+        t,_=submit(self.c,self.u,None,"preview",["audio","image","file"],"","preview")
+        self.assertEqual(execute_one().state,"succeeded")
+        image=Artifact.objects.get(task=t,mime="image/png")
+        audio=Artifact.objects.get(task=t,mime="audio/wav")
+        text=Artifact.objects.get(task=t,mime="text/plain")
+        def preview(a):return self.client.get(f"/api/v1/artifacts/{a.pk}/preview/")
+        for a in (image,audio):
+            r=preview(a);self.assertEqual(r.status_code,200);self.assertEqual(r["Content-Type"],a.mime)
+            self.assertEqual(r["Cache-Control"],"no-store");self.assertEqual(r["X-Content-Type-Options"],"nosniff");self.assertTrue(b"".join(r.streaming_content))
+        self.assertEqual(preview(text).status_code,404)
+        user2=User.objects.create_user("preview-other@example.test","pass")
+        self.client.force_login(user2);self.assertEqual(preview(image).status_code,404)
+        self.client.force_login(self.u)
+        self.assertEqual(self.client.post(f"/api/v1/artifacts/{image.pk}/delete/").status_code,200)
+        self.assertEqual(preview(image).status_code,404)
+        self.assertTrue(Artifact.objects.filter(pk=image.pk,status="deleted").exists())
