@@ -33,3 +33,14 @@ class AccountTests(TestCase):
         self.assertEqual(self.client.post(f"/api/v1/accounts/{a.pk}/check/").status_code,409)
         self.client.post(f"/api/v1/accounts/{a.pk}/disconnect/")
         c.refresh_from_db();self.assertEqual(bytes(c.encrypted_secret),b"")
+
+    def test_opt_in_check_via_mock_transport(self):
+        from unittest.mock import AsyncMock
+        a=ProviderAccount.objects.create(workspace=self.w,created_by=self.a,label="Official",provider="manus")
+        key=Fernet.generate_key().decode()
+        with patch.dict("os.environ",{"MANUS_CREDENTIAL_ENCRYPTION_KEY":key,"MANUS_LIVE_ENABLED":"1"}):
+            self.client.post(f"/api/v1/accounts/{a.pk}/connect/",{"api_key":"synthetic-key"},content_type="application/json")
+            with patch("manusasync.live.ManusProvider.check",new_callable=AsyncMock,return_value=True):
+                r=self.client.post(f"/api/v1/accounts/{a.pk}/check/")
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(r.json()["capability"]["outputs"],["text"])

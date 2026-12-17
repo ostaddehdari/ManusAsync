@@ -2,7 +2,8 @@ import hashlib,json
 from datetime import timedelta
 from django.db import transaction,connection
 from django.utils import timezone
-from apps.core.models import Task,ProviderAccount
+from apps.core.models import Task,ProviderAccount,Workspace
+from apps.quota.services import enforce
 from apps.events.services import append_event
 
 TERMINAL={"succeeded","failed","cancelled","unknown"}
@@ -14,6 +15,7 @@ def submit(conversation,actor,key,prompt,output_types,model,idempotency):
     if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>20000:raise ValueError("Invalid prompt")
     if not isinstance(output_types,list) or not output_types or any(x not in ("text","audio","image","file") for x in output_types):raise ValueError("Invalid output")
     if not isinstance(idempotency,str) or not idempotency.strip() or len(idempotency)>100:raise ValueError("Idempotency required")
+    Workspace.objects.select_for_update().get(pk=conversation.workspace_id)
     account=ProviderAccount.objects.select_for_update().get(pk=conversation.account_id)
     if account.state!="active" or account.workspace_id!=conversation.workspace_id:raise ValueError("Invalid account")
     if key is not None and key.account_id!=account.id:raise ValueError("Key mismatch")
@@ -24,6 +26,11 @@ def submit(conversation,actor,key,prompt,output_types,model,idempotency):
     if old:
         if old.fingerprint!=fingerprint:raise Conflict("Idempotency conflict")
         return old,False
+    declared=account.capability.get("outputs",[])
+    if account.provider=="mock" and not declared:declared=["text","audio","image","file"]
+    if not set(output_types)<=set(declared):raise ValueError("Unsupported output")
+    if account.provider=="mock" and model not in (None,"","mock"):raise ValueError("Unsupported model")
+    enforce(account,key)
     task=Task.objects.create(conversation=conversation,account=account,key=key,requester=actor,prompt=prompt,output_types=output_types,model=model or "",idempotency_key=idempotency,fingerprint=fingerprint)
     append_event(task.pk,"status",{"state":"queued"})
     return task,True
