@@ -23,3 +23,8 @@ urlpatterns += [
     path("api/v1/accounts/<uuid:account_id>/check/", accounts.check),
     path("api/v1/accounts/<uuid:account_id>/disconnect/", accounts.disconnect),
 ]
+from apps.keys import views as keys
+urlpatterns += [
+    path("api/v1/accounts/<uuid:account_id>/keys/", keys.collection),
+    path("api/v1/keys/<uuid:key_id>/revoke/", keys.revoke),
+]
