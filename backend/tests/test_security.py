@@ -22,3 +22,8 @@ class SecurityTests(TestCase):
         self.assertEqual(r.json(),{"status":"accepted"});self.assertEqual(len(mail.outbox),1)
         r=self.client.post("/api/v1/auth/password/reset/",{"email":"absent@example.test"},content_type="application/json")
         self.assertEqual(r.json(),{"status":"accepted"});self.assertEqual(len(mail.outbox),1)
+
+    def test_correlation_body_length(self):
+        r=self.client.get("/api/v1/me/")
+        self.assertEqual(int(r["Content-Length"]),len(r.content))
+        self.assertEqual(r.json()["error"]["correlation_id"],r["X-Correlation-ID"])

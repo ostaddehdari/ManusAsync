@@ -22,5 +22,6 @@ class CorrelationMiddleware:
                 data=json.loads(response.content)
                 if isinstance(data.get("error"),dict):
                     data["error"]["correlation_id"]=cid;response.content=json.dumps(data,ensure_ascii=False).encode()
+                    response["Content-Length"]=str(len(response.content))
             except (ValueError,AttributeError):pass
         return response
