@@ -89,18 +89,24 @@ jobs:
           "${dc[@]}" exec -T db pg_restore -U manusasync -d ci_restore < "$backup"
           "${dc[@]}" exec -T db psql -U manusasync -d ci_restore -Atc 'select count(*) from core_artifact' | grep -x 1
           # Reuse the same synthetic volumes; no migration reversal, no external target.
-          "${dc[@]}" stop backend worker web
-          for svc in backend worker web; do docker tag "manusasync-ci-prior-$svc:rehearsal" "manusasync-ci-$svc"; done
-          "${dc[@]}" up -d --wait --no-build --no-deps --force-recreate backend worker web
-          for svc in backend worker web; do test "$(docker inspect -f '{{.Image}}' "$("${dc[@]}" ps -q "$svc")")" = "$(docker image inspect -f '{{.Id}}' "manusasync-ci-prior-$svc:rehearsal")"; done
-          smoke
+          switch_images() {
+            local label="$1" override="$RUNNER_TEMP/manus-image-override.yml"
+            printf 'services:\n  backend:\n    image: manusasync-ci-%s-backend:rehearsal\n  worker:\n    image: manusasync-ci-%s-worker:rehearsal\n  web:\n    image: manusasync-ci-%s-web:rehearsal\n' "$label" "$label" "$label" > "$override"
+            local cmd=(docker compose --env-file "$envfile" --project-name manusasync-ci -f compose.yaml -f "$override")
+            "${dc[@]}" stop backend worker web
+            if ! "${cmd[@]}" up -d --wait --wait-timeout 150 --no-build --no-deps --force-recreate backend; then
+              "${cmd[@]}" logs --no-color --tail 80 backend
+              docker inspect -f '{{json .State.Health}}' "$("${cmd[@]}" ps -a -q backend)" || true
+              return 1
+            fi
+            "${cmd[@]}" up -d --wait --wait-timeout 150 --no-build --no-deps --force-recreate worker web
+            for svc in backend worker web; do test "$(docker inspect -f '{{.Image}}' "$("${cmd[@]}" ps -q "$svc")")" = "$(docker image inspect -f '{{.Id}}' "manusasync-ci-$label-$svc:rehearsal")"; done
+            smoke
+          }
+          switch_images prior
           "${dc[@]}" exec -T backend python manage.py shell -c "$verify"
           "${dc[@]}" exec -T backend python manage.py shell -c 'from apps.core.models import Task; from apps.artifacts.services import save_artifact; save_artifact(Task.objects.get(prompt="synthetic marker"),"legacy-write.txt","text/plain",b"prior code write")'
-          "${dc[@]}" stop backend worker web
-          for svc in backend worker web; do docker tag "manusasync-ci-candidate-$svc:rehearsal" "manusasync-ci-$svc"; done
-          "${dc[@]}" up -d --wait --no-build --no-deps --force-recreate backend worker web
-          for svc in backend worker web; do test "$(docker inspect -f '{{.Image}}' "$("${dc[@]}" ps -q "$svc")")" = "$(docker image inspect -f '{{.Id}}' "manusasync-ci-candidate-$svc:rehearsal")"; done
-          smoke
+          switch_images candidate
           "${dc[@]}" exec -T backend python manage.py shell -c "$verify"
           "${dc[@]}" exec -T backend python manage.py shell -c 'from apps.core.models import Artifact; assert Artifact.objects.get(filename="legacy-write.txt").origin=="output"'
           echo 'Actual prior and candidate Docker image rollback/forward rehearsal passed'
@@ -118,15 +124,16 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clamav-daemon
-          root=$(mktemp -d "$RUNNER_TEMP/manus-clamd.XXXXXX")
-          mkdir "$root/db"
-          python -c 'print("ManusAsync.Inert.CI:0:*:"+b"MANUSASYNC_INERT_TEST_MARKER_2026".hex())' > "$root/db/fixture.ndb"
-          printf 'Foreground yes\nLocalSocket %s/clamd.sock\nDatabaseDirectory %s/db\nStreamMaxLength 12M\n' "$root" "$root" > "$root/clamd.conf"
-          clamd --config-file="$root/clamd.conf" > "$root/clamd.log" 2>&1 &
+          # Standard distribution directories avoid daemon/AppArmor socket permission failures.
+          sudo install -d -o clamav -g clamav -m 0755 /var/lib/clamav/manus-ci
+          sudo install -d -o clamav -g clamav -m 0755 /run/clamav
+          python -c 'print("ManusAsync.Inert.CI:0:*:"+b"MANUSASYNC_INERT_TEST_MARKER_2026".hex())' | sudo tee /var/lib/clamav/manus-ci/fixture.ndb >/dev/null
+          printf 'User clamav\nForeground yes\nLocalSocket /run/clamav/manus-ci.sock\nLocalSocketMode 0666\nDatabaseDirectory /var/lib/clamav/manus-ci\nStreamMaxLength 12M\n' | sudo tee /etc/clamav/manus-ci.conf >/dev/null
+          sudo clamd --config-file=/etc/clamav/manus-ci.conf > "$RUNNER_TEMP/manus-clamd.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 60); do test -S "$root/clamd.sock" && break; kill -0 "$pid" || { cat "$root/clamd.log"; exit 1; }; sleep 1; done
-          test -S "$root/clamd.sock"
+          for i in $(seq 1 60); do test -S /run/clamav/manus-ci.sock && break; kill -0 "$pid" || { cat "$RUNNER_TEMP/manus-clamd.log"; exit 1; }; sleep 1; done
+          test -S /run/clamav/manus-ci.sock
           cd backend
-          MANUS_TESTING=1 MANUS_CLAMD_INTEGRATION=1 MANUS_CLAMD_SOCKET="$root/clamd.sock" python manage.py test tests.test_clamd_real --verbosity 2
+          MANUS_TESTING=1 MANUS_CLAMD_INTEGRATION=1 MANUS_CLAMD_SOCKET=/run/clamav/manus-ci.sock python manage.py test tests.test_clamd_real --verbosity 2
           echo 'Actual ClamAV daemon released clean fixture and rejected inert signature fixture'
