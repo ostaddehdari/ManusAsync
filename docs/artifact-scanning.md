@@ -69,3 +69,35 @@ Real daemon socket bind was denied twice (temporary path, then isolated standard
 The daemon test remains an explicit workflow_dispatch option, not a required green push job.
 Do not disable AppArmor or change system permissions to bypass this; verify socket service/permissions
 on the assigned test server. The maintenance profile is config-validated in disposable CI, not started on the target.
+
+## Optional CLI container (no daemon socket)
+
+An alternative to the daemon-backed maintenance profile is the optional
+`deploy/compose.scanner-cli.yaml` override (Docker Compose >= 2.24.4). The
+dedicated scanner build target adds ClamAV CLI; default backend and worker
+images still contain no scanner. The same maintenance service is used and its
+daemon mount is replaced, not combined with the CLI. The operator must provide
+a pre-existing, maintained signature directory readable by UID 10001. Mount
+it read-only; do not download/upload private artifacts or run an updater inside
+the app. No automatic retention deletion is enabled.
+
+After binding the verified test host and configured environment, review the
+effective Compose configuration without printing secrets (`config --quiet`).
+Use the existing project name and private env file, for example:
+
+```bash
+export MANUS_CLAMSCAN_HOST_DATABASE=/var/lib/clamav
+docker compose --env-file "$MANUS_ENV_FILE" --project-name manusasync-staging \
+  -f compose.yaml -f deploy/compose.scanner-cli.yaml --profile artifact-maintenance config --quiet
+docker compose --env-file "$MANUS_ENV_FILE" --project-name manusasync-staging \
+  -f compose.yaml -f deploy/compose.scanner-cli.yaml --profile artifact-maintenance build artifact-maintenance
+docker compose --env-file "$MANUS_ENV_FILE" --project-name manusasync-staging \
+  -f compose.yaml -f deploy/compose.scanner-cli.yaml --profile artifact-maintenance \
+  run --rm --no-deps artifact-maintenance python manage.py probe_scanner
+```
+
+Only after separately checking operational signature integrity/freshness,
+permissions and probe results, run the maintenance service using the same
+override. A missing/unavailable database must leave uploads quarantined.
+A CI-only inert custom signature checks the mechanism, not operational malware
+coverage. The existing daemon option is unchanged and remains opt-in.

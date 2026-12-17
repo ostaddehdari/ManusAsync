@@ -1,0 +1,17 @@
+# Optional override for the existing maintenance service. Requires Compose >= 2.24.4.
+# No daemon socket, updater, new privileged mount or automatic purge.
+services:
+  artifact-maintenance:
+    build:
+      target: scanner
+    environment:
+      MANUS_CLAMD_SOCKET: ""
+      MANUS_CLAMSCAN_PATH: /usr/bin/clamscan
+      MANUS_CLAMSCAN_DATABASE: /var/lib/manus-signatures
+    volumes: !override
+      - artifacts:/app/private-artifacts
+      - type: bind
+        source: ${MANUS_CLAMSCAN_HOST_DATABASE:-/var/lib/clamav}
+        target: /var/lib/manus-signatures
+        read_only: true
+        bind: {create_host_path: false}

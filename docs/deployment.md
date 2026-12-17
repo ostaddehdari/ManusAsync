@@ -21,3 +21,17 @@ before snapshots or rollback. Source `deploy/staging_probe.py` checks the exact 
 SPA asset/deep-link, JSON service identity and anonymous API access (no login or upstream calls).
 Run it first at loopback, then at the explicitly authorized HTTPS endpoint. CI also verifies an artifact
 tar restore in a separate disposable volume against the restored DB hash alongside image rollback.
+
+### Authenticated disposable acceptance
+
+The CI container rehearsal includes a loopback-only TLS reverse proxy
+(`https://localhost:18443/ManusAsync/`) with a generated disposable certificate
+trusted explicitly by the fixture client. It tests local synthetic identities,
+CSRF, secure cookies, tenant isolation, disabled live-provider gate, mock worker,
+idempotency and events, media integrity, upload quarantine/scanner verdicts,
+attachment follow-up, owner ZIP and authentication after prior/candidate image
+transitions. The optional CLI scanner container uses a harmless local signature,
+and the retention maintenance dry-run must preserve an aged synthetic file.
+Neither the certificate nor synthetic credential files are exported. Inspect
+the CI result for the exact revision; this rehearsal cannot accept the remote
+host, public TLS, actual provider, operational signatures or retention policy.
