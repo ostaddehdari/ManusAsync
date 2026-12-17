@@ -1,4 +1,5 @@
 from django.http import Http404
+from django.core.exceptions import ValidationError
 from apps.core.models import Membership, Workspace
 
 def accessible_workspaces(user):
@@ -12,5 +13,5 @@ def membership_for(user, workspace_id, roles=None):
         query=query.filter(role__in=roles)
     try:
         return query.get()
-    except Membership.DoesNotExist:
+    except (Membership.DoesNotExist,ValidationError):
         raise Http404

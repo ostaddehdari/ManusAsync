@@ -1,5 +1,5 @@
 from django.http import Http404
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied,ValidationError
 from apps.core.models import Task,Conversation
 from apps.accounts.services import accounts_for
 from apps.keys.services import authenticate_key
@@ -21,7 +21,7 @@ def conversations_for(user,key=None):
 
 def conversation_for(user,key,cid):
     try:return conversations_for(user,key).get(pk=cid)
-    except (Conversation.DoesNotExist,ValueError):raise Http404
+    except (Conversation.DoesNotExist,ValueError,ValidationError):raise Http404
 
 def tasks_for(user,key=None):
     q=Task.objects.filter(conversation__in=conversations_for(user,key))
@@ -30,4 +30,4 @@ def tasks_for(user,key=None):
 
 def task_for(user,key,tid):
     try:return tasks_for(user,key).get(pk=tid)
-    except (Task.DoesNotExist,ValueError):raise Http404
+    except (Task.DoesNotExist,ValueError,ValidationError):raise Http404

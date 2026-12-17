@@ -1,6 +1,7 @@
 import os
 from cryptography.fernet import Fernet
 from django.http import Http404
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
@@ -12,7 +13,7 @@ def accounts_for(user):
 
 def account_for(user, account_id):
     try:return accounts_for(user).get(pk=account_id)
-    except ProviderAccount.DoesNotExist:raise Http404
+    except (ProviderAccount.DoesNotExist,ValidationError):raise Http404
 
 def cipher():
     key=os.environ.get("MANUS_CREDENTIAL_ENCRYPTION_KEY")

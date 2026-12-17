@@ -20,3 +20,22 @@ class AdminTests(TestCase):
         pre={"workspace_id":str(w.pk),"daily_limit":5,"monthly_limit":20,"concurrency":1,"max_bytes":1000}
         self.assertEqual(self.client.post("/api/v1/admin/quotas/",pre,content_type="application/json").status_code,200)
         self.assertEqual(self.client.get("/api/v1/admin/quotas/").json()["results"][0]["quota"]["daily_limit"],5)
+
+    def test_admin_revocation_and_csv_export(self):
+        from apps.core.models import Membership,ProviderAccount
+        from apps.keys.services import issue
+        w=Workspace.objects.create(owner=self.u,name="fixture")
+        Membership.objects.create(workspace=w,user=self.u)
+        a=ProviderAccount.objects.create(workspace=w,created_by=self.u,label="fixture",provider="mock",state="active")
+        k,raw=issue(a,self.u,"fixture",["tasks:read"])
+        self.client.force_login(self.u)
+        self.assertEqual(self.client.get("/api/v1/admin/keys/").status_code,403)
+        self.assertEqual(self.client.post(f"/api/v1/admin/keys/{k.pk}/revoke/").status_code,403)
+        self.assertEqual(self.client.get("/api/v1/admin/audit/?format=csv").status_code,403)
+        self.client.force_login(self.a)
+        self.assertNotIn(raw,self.client.get("/api/v1/admin/keys/").content.decode())
+        self.assertEqual(self.client.post(f"/api/v1/admin/keys/{k.pk}/revoke/").status_code,200)
+        k.refresh_from_db();self.assertEqual(k.status,"revoked")
+        r=self.client.get("/api/v1/admin/audit/?format=csv")
+        self.assertEqual(r.status_code,200);self.assertIn("key.revoke",r.content.decode())
+        self.assertNotIn(raw,r.content.decode());self.assertNotIn(self.u.email,r.content.decode())

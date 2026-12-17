@@ -27,3 +27,27 @@ class ApiTests(TestCase):
         self.assertEqual(self.client.get("/api/docs/").status_code,200)
         from openapi_spec_validator import validate
         validate(build_schema())
+
+    def test_all_versioned_routes_in_schema(self):
+        import re
+        from config.urls import urlpatterns
+        documented=build_schema()["paths"]
+        routed={re.sub(r"<uuid:([^>]+)>",r"{\1}",p.pattern._route.removeprefix("api/v1")) for p in urlpatterns if p.pattern._route.startswith("api/v1/")}
+        self.assertEqual(set(documented),routed)
+        for path,method in (("/auth/password/change/","post"),("/auth/password/reset/","post"),("/projects/","post"),("/admin/users/","post"),("/admin/users/{user_id}/","patch"),("/admin/quotas/","post"),("/webhooks/","post")):
+            self.assertIn("requestBody",documented[path][method])
+
+    def test_live_idempotency_and_model_rejection_without_network(self):
+        from apps.core.models import Conversation
+        self.a.provider="manus";self.a.save(update_fields=["provider"])
+        c=Conversation.objects.create(workspace=self.a.workspace,owner=self.u,account=self.a,title="Synthetic")
+        self.client.force_login(self.u)
+        data={"conversation_id":str(c.pk),"prompt":"synthetic","model":"invalid"}
+        def send(token):
+            return self.client.post("/api/v1/tasks/",data,content_type="application/json",HTTP_IDEMPOTENCY_KEY=token)
+        self.assertEqual(send("x").status_code,422)
+        data["model"]="lite"
+        r=send("x");self.assertEqual(r.status_code,202)
+        self.assertEqual(send("x").json()["id"],r.json()["id"])
+        self.assertEqual(send("y").status_code,422)
+        self.assertEqual(Task.objects.count(),1)

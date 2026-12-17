@@ -8,10 +8,10 @@ The target base path is /ManusAsync/. Server assignment and runner registration 
 5. Use protected account setup (Django createsuperuser) in staging; do not embed password. Mock and live provider acceptance are separate. The compose candidate deliberately does not enable live calls.
 6. Backup and restore to a separate staging DB. Keep rollback checkout/image and backup; no docker prune, volume deletion or data loss.
 
-Current status: locally tested source and PostgreSQL restore; Docker runtime and registered remote runner not available here. No claim of staging deployment.
+Current status: source, PostgreSQL restore and Docker candidate/rollback verified in disposable GitHub-hosted CI. Registered dedicated remote runner and destination staging remain unavailable. No claim of remote staging deployment. See final-acceptance-fa.md.
 
 The isolated Compose candidate enables `MANUS_OFFLINE_STAGING=1` without
 DEBUG or TESTING so synthetic accounts can execute using production cookie settings.
 This setting is incompatible with MANUS_LIVE_ENABLED=1 and is never intended for
-production. Quarantine scanning requires the separate operator-managed socket
+production. Quarantine scanning requires the separate operator-managed socket or CLI engine
 described in artifact-scanning.md.

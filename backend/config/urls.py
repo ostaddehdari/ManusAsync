@@ -34,6 +34,8 @@ urlpatterns += [
     path("api/v1/projects/", conversations.projects),
     path("api/v1/conversations/", conversations.collection),
     path("api/v1/conversations/<uuid:conversation_id>/", conversations.detail),
+    path("api/v1/conversations/<uuid:conversation_id>/export/", conversations.export_history),
+    path("api/v1/conversations/<uuid:conversation_id>/archive/", conversations.archive),
     path("api/v1/tasks/", tasks.collection),
     path("api/v1/tasks/<uuid:task_id>/", tasks.detail),
     path("api/v1/tasks/<uuid:task_id>/events/", tasks.stream),
@@ -64,6 +66,8 @@ urlpatterns += [
     path("api/v1/admin/users/<uuid:user_id>/",admin.user_detail),
     path("api/v1/admin/overview/",admin.overview),
     path("api/v1/admin/audit/",admin.audit),
+    path("api/v1/admin/keys/",admin.keys),
+    path("api/v1/admin/keys/<uuid:key_id>/revoke/",admin.revoke),
     path("api/v1/admin/quotas/",admin.quotas),
 ]
 urlpatterns += [

@@ -18,6 +18,53 @@ class WorkerTests(TestCase):
         result=execute_one();self.assertEqual(result.state,"succeeded")
         self.assertEqual("".join(e.payload["text"] for e in TaskEvent.objects.filter(task=t,kind="delta")),"پاسخ آزمایشی آفلاین")
         with self.assertRaises(QuotaExceeded):submit(self.c,self.u,None,"another",["text"],"","two")
+    def test_revoked_key_cannot_dispatch_queued_task(self):
+        from unittest.mock import patch
+        from apps.keys.services import issue,revoke_key
+        key,_=issue(self.a,self.u,"synthetic",["tasks:write"])
+        task,_=submit(self.c,self.u,key,"hello",["text"],"","revoked")
+        revoke_key(key,self.u)
+        with patch("apps.provider.worker.run_mock") as send:
+            result=execute_one()
+            send.assert_not_called()
+        self.assertEqual(result.state,"failed")
+        self.assertEqual(result.error_code,"AUTHORIZATION_REVOKED")
+        self.assertIsNone(result.dispatch_started_at)
+
+    def test_membership_user_workspace_account_changes_block_dispatch(self):
+        from unittest.mock import patch
+        for index,(obj,field,bad,good) in enumerate([
+            (self.u,"is_active",False,True),
+            (Membership.objects.get(workspace=self.w,user=self.u),"status","suspended","active"),
+            (self.w,"status","suspended","active"),
+            (self.a,"state","revoked","active"),
+            (self.c,"state","archived","active"),
+        ]):
+            with self.subTest(field=field,bad=bad):
+                t,_=submit(self.c,self.u,None,"hello",["text"],"",str(index))
+                type(obj).objects.filter(pk=obj.pk).update(**{field:bad})
+                with patch("apps.provider.worker.run_mock") as send:
+                    result=execute_one()
+                    send.assert_not_called()
+                self.assertEqual(result.error_code,"AUTHORIZATION_REVOKED")
+                self.assertIsNone(result.dispatch_started_at)
+                type(obj).objects.filter(pk=obj.pk).update(**{field:good})
+
+    def test_expired_key_blocks_dispatch(self):
+        from django.utils import timezone
+        from datetime import timedelta
+        from unittest.mock import patch
+        from apps.keys.services import issue
+        from apps.core.models import ApiKey
+        key,_=issue(self.a,self.u,"expiring",["tasks:write"])
+        t,_=submit(self.c,self.u,key,"hello",["text"],"","expiry")
+        ApiKey.objects.filter(pk=key.pk).update(expires_at=timezone.now()-timedelta(seconds=1))
+        with patch("apps.provider.worker.run_mock") as send:
+            result=execute_one()
+            send.assert_not_called()
+        self.assertEqual(result.error_code,"AUTHORIZATION_REVOKED")
+        self.assertIsNone(result.dispatch_started_at)
+
     def test_unsupported_output(self):
         with self.assertRaises(ValueError):submit(self.c,self.u,None,"hello",["audio"],"","one")
 

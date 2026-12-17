@@ -5,7 +5,7 @@ from django.conf import settings
 from apps.core.models import Task,UsageEvent,Message,Conversation
 from django.db import transaction
 from django.db.models import Max
-from apps.tasks.services import claim,mark_dispatched,transition
+from apps.tasks.services import claim,mark_dispatched,transition,DispatchDenied
 from apps.events.services import append_event
 from manusasync import MockProvider,TaskRequest,ProviderError
 from manusasync.live import ManusProvider
@@ -56,7 +56,14 @@ def execute_one():
             return transition(task.pk,"failed","ATTACHMENT_UNAVAILABLE")
         if attachments and not is_mock:
             return transition(task.pk,"failed","LIVE_ATTACHMENTS_UNSUPPORTED")
-        mark_dispatched(task.pk)
+        try:
+            task=mark_dispatched(task.pk)
+        except DispatchDenied:
+            return transition(task.pk,"failed","AUTHORIZATION_REVOKED")
+        # A credential/account change between claim and dispatch must not revive
+        # a previously valid live gate.
+        if not is_mock and task.account.capability.get("verified_live") is not True:
+            return transition(task.pk,"failed","LIVE_GATE_PENDING")
         if is_mock:
             upstream,events,files=asyncio.run(run_mock(task,attachments))
         else:

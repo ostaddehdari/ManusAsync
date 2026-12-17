@@ -5,3 +5,5 @@
 - Keep worker and HTTP process independent. Ambiguous upstream dispatch stays unknown and must not be automatically repeated. Inspect task state and usage separately.
 - Monitor pending/failed/unknown tasks, worker leases, database backups, private artifact disk usage and webhook failures. External monitoring/alerting on staging remains to configure.
 - Re-run benchmark only in dedicated local disposable PostgreSQL database named manusasync_benchmark. Do not benchmark live provider or production database.
+
+- Run the read-only `python manage.py manus_status` command in the authorized operator environment for aggregate queue state/age, expired leases, artifact counts/bytes/free disk and webhook delivery counts. It does not send network traffic or report prompts, IDs or credentials. Alerts and dashboards must be connected on the destination separately.

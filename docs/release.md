@@ -16,3 +16,5 @@ the previous pinned images with migration 0003 retained, not a destructive
 migration reversal.
 
 Migration 0004 adds nullable draft input scope fields and a check constraint. Old successful task-linked writes remain valid. Drain attachment-dependent jobs before rollback; older builds cannot use unbound conversation drafts. Do not reverse migrations automatically while such drafts exist. CI reuses the synthetic DB and volumes and tests the old image against the new schema.
+
+The actual CI rollback rehearsal passed on pinned prior/candidate Docker images with migration 0004 retained; source archive readability was corrected without changing private env permissions. For target execution use the protected step-by-step checklist in final-acceptance-fa.md; do not apply the rehearsal to real server data.

@@ -1,11 +1,11 @@
-import json
-from django.http import JsonResponse,Http404
-from django.views.decorators.http import require_http_methods,require_GET
+import json,csv
+from django.http import JsonResponse,Http404,HttpResponse
+from django.views.decorators.http import require_http_methods,require_GET,require_POST
 from django.db import transaction,IntegrityError
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.conf import settings
-from apps.core.models import User,Workspace,Membership,ProviderAccount,Task,AuditLog,QuotaPolicy
+from apps.core.models import User,Workspace,Membership,ProviderAccount,Task,AuditLog,QuotaPolicy,ApiKey
 from apps.identity.views import error
 
 def permitted(request):return request.user.is_authenticated and request.user.is_active and request.user.is_superuser
@@ -56,7 +56,33 @@ def overview(request):
 @require_GET
 def audit(request):
     if not permitted(request):return deny(request)
-    return JsonResponse({"results":[{"id":str(a.pk),"action":a.action,"target_type":a.target_type,"target_id":str(a.target_id) if a.target_id else None,"result":a.result,"created_at":a.created_at,"correlation_id":str(a.correlation_id)} for a in AuditLog.objects.order_by("-created_at")[:100]]})
+    rows=[{"id":str(a.pk),"action":a.action,"target_type":a.target_type,"target_id":str(a.target_id) if a.target_id else None,"result":a.result,"created_at":a.created_at,"correlation_id":str(a.correlation_id)} for a in AuditLog.objects.order_by("-created_at")[:100]]
+    if request.GET.get("format")=="csv":
+        response=HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"]="attachment; filename=manusasync-audit.csv"
+        response["Cache-Control"]="no-store"
+        writer=csv.writer(response)
+        fields=["id","action","target_type","target_id","result","created_at","correlation_id"];writer.writerow(fields)
+        def safe(value):
+            value="" if value is None else str(value)
+            return "'"+value if value.lstrip().startswith(("=","+","-","@")) or value.startswith(("\t","\r","\n")) else value
+        for row in rows:writer.writerow([safe(row[field]) for field in fields])
+        return response
+    return JsonResponse({"results":rows})
+
+@require_GET
+def keys(request):
+    if not permitted(request):return deny(request)
+    return JsonResponse({"results":[{"id":str(k.pk),"name":k.name,"prefix":k.prefix,"status":k.status,"account_id":str(k.account_id),"expires_at":k.expires_at} for k in ApiKey.objects.order_by("-created_at")[:100]]})
+
+@require_POST
+def revoke(request,key_id):
+    if not permitted(request):return deny(request)
+    from apps.keys.services import revoke_key
+    key=ApiKey.objects.filter(pk=key_id).first()
+    if not key:raise Http404
+    revoke_key(key,request.user)
+    return JsonResponse({"status":"revoked"})
 
 @require_http_methods(["GET","POST"])
 def quotas(request):

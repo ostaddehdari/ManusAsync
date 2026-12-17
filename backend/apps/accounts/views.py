@@ -4,7 +4,7 @@ import asyncio
 from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods,require_POST
-from django.db import IntegrityError
+from django.db import IntegrityError,transaction
 from django.utils import timezone
 from apps.core.models import ProviderAccount,AuditLog,CredentialRef
 from apps.accounts.services import accounts_for,account_for,store_credential,revoke,cipher
@@ -35,8 +35,12 @@ def connect(request,account_id):
     a=account_for(request.user,account_id)
     if a.state=="revoked":return error("REVOKED","حساب لغو شده است",409)
     if a.provider=="mock":
-        a.state="active";a.capability={"outputs":["text","audio","image","file"],"synthetic":True};a.last_checked_at=timezone.now()
-        a.save(update_fields=["state","capability","last_checked_at"])
+        if not settings.MANUS_ALLOW_MOCK:return error("UNSUPPORTED","حساب آفلاین فقط برای آزمون است",422)
+        with transaction.atomic():
+            a=ProviderAccount.objects.select_for_update().get(pk=a.pk)
+            if a.state=="revoked":return error("REVOKED","حساب لغو شده است",409)
+            a.state="active";a.capability={"outputs":["text","audio","image","file"],"synthetic":True};a.last_checked_at=timezone.now()
+            a.save(update_fields=["state","capability","last_checked_at"])
     else:
         if not (request.is_secure() or settings.DEBUG or settings.TESTING):return error("HTTPS_REQUIRED","اتصال امن الزامی است",403)
         try:
