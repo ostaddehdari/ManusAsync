@@ -6,6 +6,11 @@ from django.core.exceptions import ImproperlyConfigured
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("MANUS_DEBUG", "0") == "1"
 TESTING = os.environ.get("MANUS_TESTING", "0") == "1"
+# An isolated synthetic staging instance uses production cookie/security settings.
+MANUS_OFFLINE_STAGING = os.environ.get("MANUS_OFFLINE_STAGING") == "1"
+if MANUS_OFFLINE_STAGING and os.environ.get("MANUS_LIVE_ENABLED") == "1":
+    raise ImproperlyConfigured("Offline staging cannot enable the live provider")
+MANUS_ALLOW_MOCK = DEBUG or TESTING or MANUS_OFFLINE_STAGING
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or (
     "local-only-insecure-key-not-for-production" if DEBUG or TESTING else ""
 )

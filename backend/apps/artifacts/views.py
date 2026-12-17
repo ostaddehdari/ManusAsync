@@ -34,7 +34,9 @@ def download(request,artifact_id):
 def delete(request,artifact_id):
     user,key=principal(request,"files:write")
     if not user:return error("UNAUTHORIZED","مجوز کافی نیست",401)
-    delete_artifact(visible(user,key,artifact_id));return JsonResponse({"status":"deleted"})
+    a=Artifact.objects.filter(pk=artifact_id,task__in=tasks_for(user,key),status__in=("active","quarantined","rejected")).first()
+    if not a:raise Http404
+    delete_artifact(a);return JsonResponse({"status":"deleted"})
 
 @session_or_bearer
 @require_POST

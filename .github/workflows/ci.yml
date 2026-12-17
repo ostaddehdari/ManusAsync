@@ -45,3 +45,34 @@ jobs:
       - run: npm audit
       - run: npm run lint
       - run: npm run build
+  container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated offline Compose rehearsal
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          envfile="$RUNNER_TEMP/manus-ci.env"
+          backup="$RUNNER_TEMP/manus-ci.dump"
+          {
+            printf 'DJANGO_SECRET_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf '%s\n' 'DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1' 'DJANGO_CSRF_TRUSTED_ORIGINS=https://localhost' 'MANUS_PUBLIC_BASE_URL=https://localhost/ManusAsync/' 'MANUS_STAGING_PORT=18080'
+          } > "$envfile"
+          dc=(docker compose --env-file "$envfile" --project-name manusasync-ci)
+          trap '"${dc[@]}" down --volumes --remove-orphans >/dev/null; rm -f "$envfile" "$backup"' EXIT
+          "${dc[@]}" config --quiet
+          "${dc[@]}" up -d --wait db
+          "${dc[@]}" build backend worker web
+          "${dc[@]}" run --rm backend python manage.py migrate --noinput
+          "${dc[@]}" up -d --wait backend worker web
+          curl --retry 10 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:18080/ManusAsync/api/ready/
+          curl -fsS http://127.0.0.1:18080/ManusAsync/ >/dev/null
+          "${dc[@]}" exec -T db pg_dump -U manusasync -Fc manusasync > "$backup"
+          "${dc[@]}" exec -T db createdb -U manusasync ci_restore
+          "${dc[@]}" exec -T db pg_restore -U manusasync -d ci_restore < "$backup"
+          "${dc[@]}" exec -T db psql -U manusasync -d ci_restore -Atc 'select count(*) from django_migrations' | grep -E '^[1-9][0-9]*$'
+          echo 'Ephemeral Compose build/gateway smoke and separate restore passed'

@@ -9,3 +9,9 @@ The target base path is /ManusAsync/. Server assignment and runner registration 
 6. Backup and restore to a separate staging DB. Keep rollback checkout/image and backup; no docker prune, volume deletion or data loss.
 
 Current status: locally tested source and PostgreSQL restore; Docker runtime and registered remote runner not available here. No claim of staging deployment.
+
+The isolated Compose candidate enables `MANUS_OFFLINE_STAGING=1` without
+DEBUG or TESTING so synthetic accounts can execute using production cookie settings.
+This setting is incompatible with MANUS_LIVE_ENABLED=1 and is never intended for
+production. Quarantine scanning requires the separate operator-managed socket
+described in artifact-scanning.md.

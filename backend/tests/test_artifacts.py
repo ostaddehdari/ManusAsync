@@ -35,3 +35,32 @@ class ArtifactTests(TestCase):
         r=self.client.post("/api/v1/uploads/",{"task_id":str(t.pk),"file":f})
         self.assertEqual(r.json()["status"],"quarantined")
         self.assertEqual(self.client.get(f"/api/v1/artifacts/{r.json()['id']}/download/").status_code,404)
+
+    def test_scan_fail_closed_and_release(self):
+        from apps.artifacts.scanner import scan_quarantined
+        from apps.artifacts.services import save_artifact
+        t,_=submit(self.c,self.u,None,"scan",["text"],"","scan")
+        a=save_artifact(t,"note.txt","text/plain",b"synthetic",status="quarantined")
+        with patch("apps.artifacts.scanner.scan_bytes",return_value="unavailable"):
+            self.assertEqual(scan_quarantined(a.pk),"unavailable")
+        a.refresh_from_db();self.assertEqual(a.status,"quarantined")
+        with patch("apps.artifacts.scanner.scan_bytes",return_value="clean"):
+            self.assertEqual(scan_quarantined(a.pk),"clean")
+        a.refresh_from_db();self.assertEqual(a.status,"active")
+        self.assertEqual(self.client.get(f"/api/v1/artifacts/{a.pk}/download/").status_code,200)
+
+    def test_infected_and_tampered_remain_hidden(self):
+        from apps.artifacts.scanner import scan_quarantined
+        from apps.artifacts.services import save_artifact,artifact_path
+        t,_=submit(self.c,self.u,None,"scan",["text"],"","scan2")
+        a=save_artifact(t,"note.txt","text/plain",b"synthetic",status="quarantined")
+        with patch("apps.artifacts.scanner.scan_bytes",return_value="infected"):
+            self.assertEqual(scan_quarantined(a.pk),"infected")
+        a.refresh_from_db();self.assertEqual(a.status,"rejected")
+        self.assertEqual(self.client.get(f"/api/v1/artifacts/{a.pk}/download/").status_code,404)
+        self.assertEqual(self.client.post(f"/api/v1/artifacts/{a.pk}/delete/").status_code,200)
+        b=save_artifact(t,"bad.txt","text/plain",b"original",status="quarantined")
+        artifact_path(b).write_bytes(b"tampered")
+        with patch("apps.artifacts.scanner.scan_bytes") as scanner:
+            self.assertEqual(scan_quarantined(b.pk),"invalid")
+            scanner.assert_not_called()

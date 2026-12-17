@@ -22,7 +22,7 @@ def collection(request):
     try:
         data=json.loads(request.body);label=data["label"].strip();provider=data["provider"]
         if not label or len(label)>100 or provider not in ("mock","manus"):raise ValueError
-        if provider=="mock" and not (settings.DEBUG or settings.TESTING): return error("UNSUPPORTED","حساب آفلاین فقط برای آزمون است",422)
+        if provider=="mock" and not settings.MANUS_ALLOW_MOCK: return error("UNSUPPORTED","حساب آفلاین فقط برای آزمون است",422)
         membership=membership_for(request.user,data["workspace_id"])
         a=ProviderAccount.objects.create(workspace=membership.workspace,created_by=request.user,label=label,provider=provider)
     except (ValueError,TypeError,KeyError,AttributeError):return error("INVALID_REQUEST","اطلاعات حساب نامعتبر است",400)
@@ -50,7 +50,7 @@ def check(request,account_id):
     if not request.user.is_authenticated:return error("UNAUTHORIZED","ابتدا وارد شوید",401)
     a=account_for(request.user,account_id)
     if a.provider=="manus":
-        if a.state=="revoked" or os.environ.get("MANUS_LIVE_ENABLED")!="1":
+        if a.state=="revoked" or settings.MANUS_OFFLINE_STAGING or os.environ.get("MANUS_LIVE_ENABLED")!="1":
             return error("LIVE_PENDING","اعتبارسنجی واقعی هنوز انجام نشده",409)
         from manusasync.live import ManusProvider
         try:

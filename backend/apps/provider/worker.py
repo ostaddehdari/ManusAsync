@@ -44,8 +44,8 @@ def record_message(task,role,content):
 def execute_one():
     task=claim(lease_seconds=600)
     if task is None:return None
-    is_mock=task.account.provider=="mock" and (settings.DEBUG or settings.TESTING)
-    live_allowed=(task.account.provider=="manus" and os.environ.get("MANUS_LIVE_ENABLED")=="1" and task.account.capability.get("verified_live") is True)
+    is_mock=task.account.provider=="mock" and settings.MANUS_ALLOW_MOCK
+    live_allowed=(task.account.provider=="manus" and not settings.MANUS_OFFLINE_STAGING and os.environ.get("MANUS_LIVE_ENABLED")=="1" and task.account.capability.get("verified_live") is True)
     if not (is_mock or live_allowed):
         return transition(task.pk,"failed","LIVE_GATE_PENDING")
     try:
