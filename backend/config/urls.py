@@ -28,3 +28,14 @@ urlpatterns += [
     path("api/v1/accounts/<uuid:account_id>/keys/", keys.collection),
     path("api/v1/keys/<uuid:key_id>/revoke/", keys.revoke),
 ]
+from apps.conversations import views as conversations
+from apps.tasks import views as tasks
+urlpatterns += [
+    path("api/v1/projects/", conversations.projects),
+    path("api/v1/conversations/", conversations.collection),
+    path("api/v1/conversations/<uuid:conversation_id>/", conversations.detail),
+    path("api/v1/tasks/", tasks.collection),
+    path("api/v1/tasks/<uuid:task_id>/", tasks.detail),
+    path("api/v1/tasks/<uuid:task_id>/events/", tasks.stream),
+    path("api/v1/tasks/<uuid:task_id>/cancel/", tasks.cancel),
+]
